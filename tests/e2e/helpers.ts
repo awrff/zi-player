@@ -29,6 +29,7 @@ export async function gotoBoard(page: Page, items: SeedItem[] = []): Promise<voi
   );
 
   await page.goto("/");
+  await page.getByTestId("library-sidebar").waitFor();
 }
 
 /** Long enough that `ended` does not fire before the spinning assertion. */
