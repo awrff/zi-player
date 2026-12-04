@@ -18,6 +18,20 @@
         "minWidth": 380,
         "minHeight": 480,
         "center": true
+      },
+      {
+        "label": "floating",
+        "title": "ZI Player 悬浮播放器",
+        "width": 280,
+        "height": 44,
+        "center": true,
+        "visible": false,
+        "focus": false,
+        "decorations": false,
+        "shadow": false,
+        "resizable": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true
       }
     ],
     "security": {
