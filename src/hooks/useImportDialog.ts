@@ -3,7 +3,7 @@ import { App } from "antd";
 import { importVideo } from "@/lib/importer";
 import { importErrorMessage } from "@/lib/importError";
 import { native } from "@/lib/native";
-import { isVideoUrl } from "@/lib/parser";
+import { isSpaceListUrl, isVideoUrl } from "@/lib/parser";
 import type { CollectionProbe, ImportTarget } from "@/types";
 
 export function useImportDialog(source: "modal" | "clipboard", onClose: () => void, initialTarget?: ImportTarget) {
@@ -23,7 +23,7 @@ export function useImportDialog(source: "modal" | "clipboard", onClose: () => vo
   const submit = async (rawUrl: string) => {
     if (request.current || probe) return;
     const url = rawUrl.trim();
-    if (!isVideoUrl(url)) {
+    if (!isVideoUrl(url) && !isSpaceListUrl(url)) {
       message.error(importErrorMessage({ ok: false, reason: url ? "unsupported-url" : "not-a-url" }, source));
       return;
     }
