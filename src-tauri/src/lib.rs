@@ -1,6 +1,7 @@
 mod audio_server;
 mod bilibili;
 mod commands;
+mod floating;
 mod taskbar;
 
 use tauri::{
@@ -8,13 +9,6 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     Manager, WindowEvent,
 };
-
-fn show_main_window(app: &tauri::AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
-}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -32,7 +26,9 @@ pub fn run() {
             commands::audio_url,
             commands::check_sidecars,
             commands::cancel_import,
-            taskbar::set_taskbar_transport
+            taskbar::set_taskbar_transport,
+            floating::enter_floating,
+            floating::return_to_main
         ])
         .setup(|app| {
             #[cfg(windows)]
@@ -44,7 +40,8 @@ pub fn run() {
 
             let show_item = MenuItem::with_id(app, "show", "显示", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
+            let preference = floating::setup_preference(app.handle())?;
+            let menu = Menu::with_items(app, &[&show_item, &preference, &quit_item])?;
 
             let _tray = TrayIconBuilder::new()
                 .icon(
@@ -54,8 +51,11 @@ pub fn run() {
                 )
                 .tooltip("ZI Player")
                 .menu(&menu)
-                .on_menu_event(|app, event| match event.id.as_ref() {
-                    "show" => show_main_window(app),
+                .on_menu_event(move |app, event| match event.id.as_ref() {
+                    "show" => {
+                        let _ = floating::show_main(app);
+                    }
+                    "float-on-close" => floating::save_preference(app, &preference),
                     "quit" => app.exit(0),
                     _ => {}
                 })
@@ -66,7 +66,7 @@ pub fn run() {
                         ..
                     } = event
                     {
-                        show_main_window(tray.app_handle());
+                        let _ = floating::show_main(tray.app_handle());
                     }
                 })
                 .build(app)?;
@@ -83,9 +83,21 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
-                // Close hides to tray instead of quitting.
-                api.prevent_close();
-                let _ = window.hide();
+                match window.label() {
+                    "main" => {
+                        api.prevent_close();
+                        if !floating::auto_float(window.app_handle())
+                            || floating::show_floating(window.app_handle()).is_err()
+                        {
+                            let _ = window.hide();
+                        }
+                    }
+                    "floating" => {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
+                    _ => {}
+                }
             }
         })
         .run(tauri::generate_context!())

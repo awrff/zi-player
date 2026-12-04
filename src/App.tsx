@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { App as AntApp, Button, ConfigProvider, Input, Progress, Segmented } from "antd";
-import { AppstoreOutlined, ArrowUpOutlined, PlusOutlined, SearchOutlined, UnorderedListOutlined } from "@ant-design/icons";
+import { BorderOutlined, AppstoreOutlined, ArrowUpOutlined, PlusOutlined, SearchOutlined, UnorderedListOutlined } from "@ant-design/icons";
 import { theme } from "@/styles/theme";
 import { useVideoStore } from "@/store/videoStore";
+import { invoke } from "@tauri-apps/api/core";
+import { useFloatingPlayback } from "@/hooks/useFloatingPlayback";
 import { usePlayer } from "@/hooks/usePlayer";
 import { useClipboardWatch } from "@/hooks/useClipboardWatch";
 import { useAppUpdater } from "@/hooks/useAppUpdater";
@@ -49,6 +51,7 @@ function BoardApp() {
   const setSelectedLibrary = useVideoStore((s) => s.setSelectedLibrary);
   const setBoardView = useVideoStore((s) => s.setBoardView);
 
+  const [playbackSource, setPlaybackSource] = useState<{ library: LibrarySelection } | { queue: true } | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [clipUrl, setClipUrl] = useState<string | null>(null);
@@ -214,7 +217,52 @@ function BoardApp() {
     });
   };
 
+  const playFromLibrary = (item: VideoItem) => {
+    if (item.id !== currentId && isPlayable(item)) setPlaybackSource({ library: resolvedSelection });
+    void controls.playFromList(item, scopedItems);
+  };
+
+  const fromQueue = playbackSource !== null && "queue" in playbackSource;
+  const sourceId = playbackSource && "library" in playbackSource
+    ? playbackSource.library : resolvedSelection;
+  const sourcePlaylist = playlists.find((playlist) => playlist.id === sourceId);
+  const floatingTracks = fromQueue || (sourceId !== "all" && !sourcePlaylist)
+    ? controls.queue
+    : sourcePlaylist ? resolvePlaylistSongs(sourcePlaylist.songIds, items) : items;
+  useFloatingPlayback(native.isTauri, {
+    currentId,
+    title: controls.current?.title ?? "未播放",
+    playing,
+    preparing: controls.preparing,
+    canPrev: controls.canPrev,
+    canNext: controls.canNext,
+    listName: fromQueue || (sourceId !== "all" && !sourcePlaylist) ? "播放队列" : sourcePlaylist?.name ?? "全部歌曲",
+    tracks: floatingTracks.map((item) => ({ id: item.id, title: item.title, playable: isPlayable(item) })),
+  }, (action) => {
+    switch (action.type) {
+      case "prev": void controls.playPrev(); break;
+      case "next": void controls.playNext(); break;
+      case "toggle":
+        if (controls.current) void controls.toggle(controls.current);
+        break;
+      case "play": {
+        const item = floatingTracks.find((entry) => entry.id === action.id);
+        if (!item || !isPlayable(item)) break;
+        if (item.id === currentId) {
+          if (!playing) void controls.toggle(item);
+        } else if (fromQueue || (sourceId !== "all" && !sourcePlaylist)) {
+          void controls.playId(item.id);
+        } else {
+          setPlaybackSource({ library: sourceId });
+          void controls.playFromList(item, floatingTracks);
+        }
+        break;
+      }
+    }
+  });
+
   const handlePlaySelected = () => {
+    if (selectedItems.some(isPlayable)) setPlaybackSource({ queue: true });
     void controls.playSelected(selectedItems).then((ok) => {
       if (!ok) message.warning("没有可播放的歌曲");
     });
@@ -294,6 +342,14 @@ function BoardApp() {
           aria-label="search-input"
         />
         <div className="toolbar-spacer" />
+        {native.isTauri && (
+          <Button
+            icon={<BorderOutlined />}
+            aria-label="悬浮播放器"
+            title="悬浮播放器"
+            onClick={() => void invoke("enter_floating").catch(() => message.error("无法打开悬浮播放器"))}
+          />
+        )}
         <Button onClick={() => setFeedbackOpen(true)}>反馈</Button>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setAddOpen(true)}>
           添加
@@ -372,7 +428,7 @@ function BoardApp() {
             viewMode={boardView}
             emptyKind={currentPlaylist ? "playlist" : "library"}
             selection={selectionView}
-            onToggle={(item) => void controls.playFromList(item, scopedItems)}
+            onToggle={playFromLibrary}
             onRetry={(item) => retryImport(item.id)}
             onDelete={(item) => confirmDeleteMany([item.id])}
             onRename={renameVideo}
