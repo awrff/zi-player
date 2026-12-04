@@ -48,6 +48,7 @@ export type ImportFailReason =
   | "not-a-url"
   | "unsupported-url"
   | "duplicate"
+  | "invalid-target"
   | "network"
   | "unavailable"
   | "access"
@@ -84,7 +85,11 @@ export interface CollectionProbe {
   episodes: CollectionEpisode[];
 }
 
+export type ImportTarget =
+  | { kind: "existing"; playlistId: string }
+  | { kind: "new"; name: string };
+
 /** Result of importing a URL into the board. */
 export type ImportResult =
-  | { ok: true; item: VideoItem }
+  | { ok: true; item: VideoItem; reused?: boolean }
   | { ok: false; reason: ImportFailReason; detail?: string };

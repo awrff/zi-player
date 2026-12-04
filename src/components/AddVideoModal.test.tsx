@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "antd";
 import { IMPORT_ERROR_COPY } from "@/lib/importError";
@@ -19,6 +19,7 @@ vi.mock("@/lib/native", () => ({
   },
 }));
 
+import { ClipboardImportPrompt } from "./ClipboardImportPrompt";
 import { AddVideoModal } from "./AddVideoModal";
 
 function renderModal() {
@@ -99,4 +100,19 @@ describe("AddVideoModal", () => {
     expect(await screen.findByText("已开始导入")).toBeInTheDocument();
     expect(screen.queryByLabelText("episode-filter")).not.toBeInTheDocument();
   });
+});
+
+it("carries a new playlist name from the clipboard prompt to single-video import", async () => {
+  const url = "https://www.bilibili.com/video/BV1gq4y167mq";
+  probeVideoCollection.mockResolvedValue({ kind: "single", title: "", episodes: [] });
+  importVideo.mockResolvedValue({ ok: true, item: { id: "BV1gq4y167mq" } });
+  const user = userEvent.setup();
+  render(<App><ClipboardImportPrompt url={url} onClose={() => {}} /></App>);
+  await user.selectOptions(screen.getByLabelText("导入到"), "new");
+  const input = screen.getByRole("textbox", { name: "歌单名称" });
+  expect(input).toHaveValue("歌单 1");
+  await user.clear(input);
+  await user.type(input, "通勤");
+  await user.click(screen.getByRole("button", { name: /导\s*入/ }));
+  await waitFor(() => expect(importVideo).toHaveBeenCalledWith(url, { kind: "new", name: "通勤" }));
 });

@@ -398,9 +398,9 @@ function BoardApp() {
 
       <PlayerBar controls={controls} />
 
-      <AddVideoModal open={addOpen} onClose={() => setAddOpen(false)} />
+      {addOpen && <AddVideoModal open playlistId={currentPlaylist?.id} onClose={() => setAddOpen(false)} />}
       <FeedbackModal open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
-      <ClipboardImportPrompt url={clipUrl} onClose={() => setClipUrl(null)} />
+      {clipUrl && <ClipboardImportPrompt key={clipUrl} url={clipUrl} onClose={() => setClipUrl(null)} />}
       <PlaylistNameModal
         open={nameModal !== null}
         title={nameModal?.mode === "rename" ? "重命名歌单" : "新建歌单"}
