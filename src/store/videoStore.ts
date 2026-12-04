@@ -3,7 +3,7 @@ import { persist } from "zustand/middleware";
 import { durableImportStatus, isReusableAudioCache } from "@/lib/importStatus";
 import { newPlaylistId, nextPlaylistName } from "@/lib/playlist";
 import { shuffledOrder } from "@/lib/playQueue";
-import type { BoardViewMode, ImportStatus, LibrarySelection, Playlist, RepeatMode, VideoItem, VideoMeta } from "@/types";
+import type { BoardViewMode, ImportStatus, ImportTarget, LibrarySelection, Playlist, RepeatMode, VideoItem, VideoMeta } from "@/types";
 
 export interface VideoState {
   items: VideoItem[];
@@ -22,6 +22,8 @@ export interface VideoState {
   repeat: RepeatMode;
 
   addVideo: (meta: VideoMeta) => VideoItem | null;
+  addImportBatch: (candidates: VideoMeta[], target?: ImportTarget) => ImportBatch | null;
+  mergeImportDuplicate: (fromId: string, toId: string) => void;
   removeVideo: (id: string) => void;
   renameVideo: (id: string, title: string) => void;
   setCachePath: (id: string, path: string) => void;
@@ -54,6 +56,21 @@ export interface VideoState {
   setPlaying: (playing: boolean) => void;
 }
 
+interface ImportBatch {
+  queued: VideoItem[];
+  reused: VideoItem[];
+  skipped: number;
+}
+
+function queuedVideo(meta: VideoMeta): VideoItem {
+  return { ...meta, addedAt: Date.now(), importStatus: "queued", importProgress: 0 };
+}
+
+function makePlaylist(name: string, songIds: string[] = []): Playlist {
+  const now = Date.now();
+  return { id: newPlaylistId(), name, songIds, createdAt: now, updatedAt: now };
+}
+
 function stripSongs(playlists: Playlist[], songIds: Set<string>): Playlist[] {
   return playlists.map((playlist) =>
     playlist.songIds.some((id) => songIds.has(id))
@@ -82,14 +99,68 @@ export const useVideoStore = create<VideoState>()(
 
       addVideo: (meta) => {
         if (get().has(meta.id)) return null;
-        const item: VideoItem = {
-          ...meta,
-          addedAt: Date.now(),
-          importStatus: "queued",
-          importProgress: 0,
-        };
+        const item = queuedVideo(meta);
         set((state) => ({ items: [...state.items, item] }));
         return item;
+      },
+
+      addImportBatch: (candidates, target) => {
+        const { items, playlists } = get();
+        const playlist = target?.kind === "existing"
+          ? playlists.find((entry) => entry.id === target.playlistId)
+          : undefined;
+        const name = target?.kind === "new" ? target.name.trim() : undefined;
+        if ((target?.kind === "existing" && !playlist) || name === "") return null;
+
+        const known = new Map(items.map((item) => [item.id, item]));
+        const seen = new Set(playlist?.songIds);
+        const songIds: string[] = [];
+        const batch: ImportBatch = { queued: [], reused: [], skipped: 0 };
+        for (const meta of candidates) {
+          const existing = known.get(meta.id);
+          if (seen.has(meta.id) || (existing && !target)) {
+            batch.skipped++;
+            continue;
+          }
+          if (existing) {
+            batch.reused.push(existing);
+          } else {
+            const item = queuedVideo(meta);
+            batch.queued.push(item);
+            known.set(meta.id, item);
+          }
+          seen.add(meta.id);
+          songIds.push(meta.id);
+        }
+        if (songIds.length === 0) return batch;
+
+        const created = name === undefined ? undefined : makePlaylist(name, songIds);
+        set({
+          items: batch.queued.length > 0 ? [...items, ...batch.queued] : items,
+          ...(created && {
+            playlists: [...playlists, created],
+            selectedLibrary: created.id,
+          }),
+          ...(playlist && {
+            playlists: playlists.map((entry) => entry.id === playlist.id
+              ? { ...entry, songIds: [...entry.songIds, ...songIds], updatedAt: Date.now() }
+              : entry),
+          }),
+        });
+        return batch;
+      },
+
+      mergeImportDuplicate: (fromId, toId) => {
+        if (fromId === toId || !get().has(fromId) || !get().has(toId)) return;
+        const replace = (ids: string[]) => [...new Set(ids.map((id) => id === fromId ? toId : id))];
+        set((state) => ({
+          items: state.items.filter((item) => item.id !== fromId),
+          playlists: state.playlists.map((playlist) => playlist.songIds.includes(fromId)
+            ? { ...playlist, songIds: replace(playlist.songIds), updatedAt: Date.now() }
+            : playlist),
+          queueIds: replace(state.queueIds),
+          shuffleOrder: state.shuffleOrder ? replace(state.shuffleOrder) : null,
+        }));
       },
 
       removeVideo: (id) => {
@@ -167,14 +238,7 @@ export const useVideoStore = create<VideoState>()(
       createPlaylist: (name) => {
         const trimmed = (name ?? nextPlaylistName(get().playlists)).trim();
         if (!trimmed) return null;
-        const now = Date.now();
-        const playlist: Playlist = {
-          id: newPlaylistId(),
-          name: trimmed,
-          songIds: [],
-          createdAt: now,
-          updatedAt: now,
-        };
+        const playlist = makePlaylist(trimmed);
         set((state) => ({
           playlists: [...state.playlists, playlist],
           selectedLibrary: playlist.id,

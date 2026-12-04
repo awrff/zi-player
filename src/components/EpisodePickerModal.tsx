@@ -3,20 +3,21 @@ import { App, Button, Checkbox, Input, Modal, Space, Typography } from "antd";
 import { SearchOutlined } from "@ant-design/icons";
 import { formatDuration } from "@/lib/format";
 import { enqueueEpisodes } from "@/lib/importQueue";
-import type { CollectionProbe } from "@/types";
+import type { CollectionProbe, ImportTarget } from "@/types";
 
 interface EpisodePickerModalProps {
   open: boolean;
   probe: CollectionProbe;
-  /** Called on cancel; on confirm it runs after the enqueue succeeded. */
+  target?: ImportTarget;
+  /** Called on cancel or after enqueue. */
   onClose: () => void;
-  /** Called after a successful enqueue (before `onClose`). */
+  /** Called after a successful enqueue. */
   onEnqueued?: (queued: number) => void;
 }
 
 /** Lets the user pick which episodes of a probed 选集 (multi-P pages or a
  * collection list) to import. Episodes come pre-selected. */
-export function EpisodePickerModal({ open, probe, onClose, onEnqueued }: EpisodePickerModalProps) {
+export function EpisodePickerModal({ open, probe, target, onClose, onEnqueued }: EpisodePickerModalProps) {
   const { message } = App.useApp();
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<Set<number>>(() => new Set(probe.episodes.map((ep) => ep.index)));
@@ -55,12 +56,20 @@ export function EpisodePickerModal({ open, probe, onClose, onEnqueued }: Episode
   const confirm = () => {
     const chosen = probe.episodes.filter((ep) => selected.has(ep.index));
     if (chosen.length === 0) return;
-    const { queued, skipped } = enqueueEpisodes(chosen);
-    if (queued > 0) {
-      message.success(skipped > 0 ? `已开始导入 ${queued} 个视频，跳过 ${skipped} 个已存在` : `已开始导入 ${queued} 个视频`);
-    } else {
-      message.warning("所选视频都已在看板上");
+    const { queued, reused, skipped, invalidTarget } = target
+      ? enqueueEpisodes(chosen, target)
+      : enqueueEpisodes(chosen);
+    if (invalidTarget) {
+      message.error("请返回并重新选择歌单或填写新歌单名称");
+      return;
     }
+    const feedback = [
+      queued > 0 ? `已开始导入 ${queued} 个视频` : "",
+      reused > 0 ? `已将 ${reused} 首已有歌曲加入歌单` : "",
+      skipped > 0 ? `跳过 ${skipped} 个重复视频` : "",
+    ].filter(Boolean).join("，");
+    if (queued > 0 || reused > 0) message.success(feedback);
+    else message.warning(target ? "所选视频都已在目标歌单中" : "所选视频都已在看板上");
     onEnqueued?.(queued);
     onClose();
   };

@@ -70,6 +70,8 @@ export function importErrorMessage(
       return source === "clipboard"
         ? "剪贴板内容不是 B 站视频链接"
         : "请输入有效的 B 站视频链接（BV / av / b23.tv）";
+    case "invalid-target":
+      return "请重新选择歌单或填写新歌单名称";
     case "duplicate":
       return "该视频已在看板上，无需重复添加";
     case "network":

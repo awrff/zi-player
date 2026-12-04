@@ -228,7 +228,7 @@ describe("enqueueEpisodes", () => {
     });
 
     const result = enqueueEpisodes([pageEp(1, "p01 默", 295), pageEp(2, "p02 Melody", 254)]);
-    expect(result).toEqual({ queued: 2, skipped: 0 });
+    expect(result).toEqual({ queued: 2, reused: 0, skipped: 0 });
 
     const items = useVideoStore.getState().items;
     expect(items.map((item) => item.id)).toEqual(["BV1gq4y167mq_p1", "BV1gq4y167mq_p2"]);
@@ -249,7 +249,7 @@ describe("enqueueEpisodes", () => {
     useVideoStore.getState().addVideo(meta("BV1gq4y167mq_p2"));
 
     const result = enqueueEpisodes([pageEp(1, "p01 默", 295), pageEp(2, "p02 Melody", 254)]);
-    expect(result).toEqual({ queued: 1, skipped: 1 });
+    expect(result).toEqual({ queued: 1, reused: 0, skipped: 1 });
     expect(useVideoStore.getState().items).toHaveLength(2);
   });
 
@@ -260,11 +260,60 @@ describe("enqueueEpisodes", () => {
       { index: 1, bvid: "BV1KKFSzYERF", title: "懒人必看", duration: 182 },
       { index: 2, bvid: "BV1abc0000000", title: "第二集", duration: 60 },
     ]);
-    expect(result).toEqual({ queued: 2, skipped: 0 });
+    expect(result).toEqual({ queued: 2, reused: 0, skipped: 0 });
     expect(useVideoStore.getState().items.map((item) => item.id)).toEqual(["BV1KKFSzYERF", "BV1abc0000000"]);
 
     await vi.waitFor(() => {
       expect(useVideoStore.getState().items.every((item) => item.importStatus === "ready")).toBe(true);
     });
+  });
+});
+
+describe("playlist import destinations", () => {
+  it("uses an existing library song without resolving or downloading it", () => {
+    const store = useVideoStore.getState();
+    const id = "BV1gq4y167mq";
+    const playlist = store.createPlaylist("通勤")!;
+    store.addVideo(meta(id));
+    const target = { kind: "existing", playlistId: playlist.id } as const;
+    const url = "https://www.bilibili.com/video/" + id;
+
+    expect(enqueueImport(url, target)).toMatchObject({ ok: true, reused: true });
+    expect(enqueueImport(url, target)).toMatchObject({ ok: false, reason: "duplicate" });
+    expect(h.resolveVideo).not.toHaveBeenCalled();
+    expect(useVideoStore.getState().playlists[0]?.songIds).toEqual([id]);
+  });
+
+  it("does not create an empty playlist for invalid input or an empty selection", () => {
+    const target = { kind: "new", name: "通勤" } as const;
+    expect(enqueueImport("invalid", target).ok).toBe(false);
+    expect(enqueueEpisodes([], target).queued).toBe(0);
+    expect(useVideoStore.getState().playlists).toEqual([]);
+  });
+
+  it("keeps the target playlist when a shortlink resolves to an existing track", async () => {
+    const id = "BV1gq4y167mq";
+    useVideoStore.getState().addVideo(meta(id));
+    h.resolveVideo.mockResolvedValue(meta(id));
+
+    expect(enqueueImport("https://b23.tv/AbCdEf", { kind: "new", name: "通勤" }).ok).toBe(true);
+    await vi.waitFor(() => {
+      expect(useVideoStore.getState().items.map((item) => item.id)).toEqual([id]);
+      expect(useVideoStore.getState().playlists[0]?.songIds).toEqual([id]);
+    });
+    expect(h.downloadAudio).not.toHaveBeenCalled();
+  });
+
+  it("seeds a new playlist from a mix of known and new episodes in order", async () => {
+    const first = "BV1KKFSzYERF";
+    const second = "BV1gq4y167mq";
+    useVideoStore.getState().addVideo(meta(second));
+    h.resolveVideo.mockResolvedValue(meta(first));
+    expect(enqueueEpisodes([
+      { index: 1, bvid: first, title: "第一首", duration: 10 },
+      { index: 2, bvid: second, title: "第二首", duration: 20 },
+    ], { kind: "new", name: "通勤" })).toEqual({ queued: 1, reused: 1, skipped: 0 });
+    expect(useVideoStore.getState().playlists[0]?.songIds).toEqual([first, second]);
+    await vi.waitFor(() => expect(useVideoStore.getState().items.find((item) => item.id === first)?.importStatus).toBe("ready"));
   });
 });

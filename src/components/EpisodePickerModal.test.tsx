@@ -35,7 +35,7 @@ function renderPicker(onClose = vi.fn(), onEnqueued?: (queued: number) => void) 
 
 beforeEach(() => {
   enqueueEpisodes.mockReset();
-  enqueueEpisodes.mockImplementation((chosen: unknown[]) => ({ queued: chosen.length, skipped: 0 }));
+  enqueueEpisodes.mockImplementation((chosen: unknown[]) => ({ queued: chosen.length, reused: 0, skipped: 0 }));
 });
 
 describe("EpisodePickerModal", () => {

@@ -1489,3 +1489,26 @@ body {
   color: var(--text);
   font-size: 15px;
 }
+
+.import-destination {
+  display: grid;
+  gap: 6px;
+  margin-top: 16px;
+}
+
+.import-destination select {
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  color: inherit;
+  background: #281a24;
+  font: inherit;
+  color-scheme: dark;
+}
+
+.import-destination select:focus-visible {
+  outline: 2px solid #e95420;
+  outline-offset: 2px;
+}

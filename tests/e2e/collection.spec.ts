@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { gotoBoard } from "./helpers";
 
-test("imports selected episodes from a probed multi-P collection", async ({ page }) => {
+test("imports selected multi-P episodes directly into a new playlist", async ({ page }) => {
   await gotoBoard(page, []);
   await page.evaluate(() => {
     window.__nativeMock!.probeFixtures["BV1xx411c7mG"] = {
@@ -17,6 +17,8 @@ test("imports selected episodes from a probed multi-P collection", async ({ page
   await page.getByRole("button", { name: /添\s*加/ }).click();
   const modal = page.getByRole("dialog");
   await modal.getByLabel("video-url-input").fill("https://www.bilibili.com/video/BV1xx411c7mG");
+  await modal.getByLabel("导入到").selectOption("new");
+  await modal.getByRole("textbox", { name: "歌单名称" }).fill("选集歌单");
   await modal.getByRole("button", { name: /添\s*加/ }).click();
 
   const picker = page.getByRole("dialog").filter({ has: page.getByLabel("episode-filter") });
@@ -30,6 +32,7 @@ test("imports selected episodes from a probed multi-P collection", async ({ page
   await picker.getByRole("checkbox").nth(1).click();
   await picker.getByRole("button", { name: "导入所选 1 个" }).click();
 
+  await expect(page.getByTestId("library-heading")).toContainText("选集歌单");
   await expect(page.getByTestId("turntable")).toHaveCount(1);
   await expect(page.getByTestId("turntable").first()).toHaveAttribute("data-import-status", "ready");
   await expect(page.getByTestId("turntable").first()).toContainText("Sample video 4");
