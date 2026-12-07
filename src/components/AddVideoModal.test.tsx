@@ -108,7 +108,8 @@ it("carries a new playlist name from the clipboard prompt to single-video import
   importVideo.mockResolvedValue({ ok: true, item: { id: "BV1gq4y167mq" } });
   const user = userEvent.setup();
   render(<App><ClipboardImportPrompt url={url} onClose={() => {}} /></App>);
-  await user.selectOptions(screen.getByLabelText("导入到"), "new");
+  await user.click(screen.getByRole("combobox", { name: "导入到" }));
+  await user.click(screen.getByText("新建歌单", { exact: true }));
   const input = screen.getByRole("textbox", { name: "歌单名称" });
   expect(input).toHaveValue("歌单 1");
   await user.clear(input);

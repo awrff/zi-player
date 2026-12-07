@@ -17,7 +17,8 @@ test("imports selected multi-P episodes directly into a new playlist", async ({ 
   await page.getByRole("button", { name: /添\s*加/ }).click();
   const modal = page.getByRole("dialog");
   await modal.getByLabel("video-url-input").fill("https://www.bilibili.com/video/BV1xx411c7mG");
-  await modal.getByLabel("导入到").selectOption("new");
+  await modal.getByRole("combobox", { name: "导入到" }).click();
+  await page.locator(".ant-select-dropdown").getByText("新建歌单", { exact: true }).click();
   await modal.getByRole("textbox", { name: "歌单名称" }).fill("选集歌单");
   await modal.getByRole("button", { name: /添\s*加/ }).click();
 

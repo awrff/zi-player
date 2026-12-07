@@ -14,10 +14,17 @@ export const theme: ThemeConfig = {
     colorBorder: "rgba(255,255,255,0.16)",
     colorBorderSecondary: "rgba(255,255,255,0.1)",
     borderRadius: 12,
+    borderRadiusLG: 12,
     fontFamily:
       'Ubuntu, "Ubuntu Sans", "Segoe UI", system-ui, -apple-system, sans-serif',
   },
   components: {
+    Select: {
+      optionActiveBg: "rgba(255,255,255,0.08)",
+      optionSelectedBg: "#382630",
+      controlItemBgActiveHover: "#402d39",
+      optionSelectedColor: "#f5f5f7",
+    },
     Modal: {
       contentBg: "rgba(40,26,36,0.96)",
       headerBg: "transparent",

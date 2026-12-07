@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { Input } from "antd";
+import { Input, Select } from "antd";
 import { nextPlaylistName } from "@/lib/playlist";
 import { useVideoStore } from "@/store/videoStore";
 import type { ImportTarget } from "@/types";
@@ -22,12 +22,19 @@ export function ImportDestination({ target, onChange, disabled }: Props) {
 
   return (
     <div className="import-destination">
-      <label htmlFor={id}>导入到</label>
-      <select id={id} value={value} onChange={(event) => changeDestination(event.target.value)} disabled={disabled}>
-        <option value="">全部歌曲</option>
-        {playlists.map((playlist) => <option key={playlist.id} value={playlist.id}>{playlist.name}</option>)}
-        <option value="new">新建歌单</option>
-      </select>
+      <label id={id + "-label"} htmlFor={id}>导入到</label>
+      <Select
+        id={id}
+        aria-labelledby={id + "-label"}
+        value={value}
+        onChange={changeDestination}
+        disabled={disabled}
+        options={[
+          { value: "", label: "全部歌曲" },
+          ...playlists.map((playlist) => ({ value: playlist.id, label: playlist.name })),
+          { value: "new", label: "新建歌单" },
+        ]}
+      />
       {target?.kind === "new" && (
         <>
           <label htmlFor={id + "-name"}>歌单名称</label>
