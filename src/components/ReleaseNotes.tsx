@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 function inline(text: string, key: string): ReactNode[] {
   const nodes: ReactNode[] = [];
@@ -25,6 +25,33 @@ function inline(text: string, key: string): ReactNode[] {
   return nodes;
 }
 
+function imageUrl(source: string): string | null {
+  try {
+    const url = new URL(source);
+    const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    if (!url.username && !url.password && (url.protocol === "https:" || (url.protocol === "http:" && loopback))) {
+      return url.href;
+    }
+  } catch {
+    // Display the alternative text when the source is invalid.
+  }
+  return null;
+}
+
+function ReleaseImage({ src, alt }: { src: string | null; alt: string }) {
+  const [failed, setFailed] = useState(false);
+  return src && !failed ? (
+    <img
+      src={src}
+      alt={alt}
+      loading="lazy"
+      referrerPolicy="no-referrer"
+      style={{ display: "block", maxWidth: "100%", height: "auto", borderRadius: 8 }}
+      onError={() => setFailed(true)}
+    />
+  ) : <span>{alt}</span>;
+}
+
 /** Render the small markdown subset used in GitHub release notes. */
 export function ReleaseNotes({ text }: { text: string }) {
   const lines = text.split(/\r?\n/);
@@ -45,6 +72,16 @@ export function ReleaseNotes({ text }: { text: string }) {
   };
 
   lines.forEach((line, index) => {
+    const image = /^!\[([^\]]+)\]\(([^)\s]+)\)$/.exec(line.trim());
+    if (image) {
+      flushList();
+      blocks.push(
+        <p key={`image-${index}`}>
+          <ReleaseImage key={image[2]} src={imageUrl(image[2])} alt={image[1]} />
+        </p>,
+      );
+      return;
+    }
     const heading = /^(#{1,3})\s+(.+)$/.exec(line);
     if (heading) {
       flushList();
