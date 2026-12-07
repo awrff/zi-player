@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
-import { DoubleLeftOutlined, DoubleRightOutlined, EllipsisOutlined, ExpandOutlined, PauseOutlined, PlayCircleOutlined, StepBackwardOutlined, StepForwardOutlined, UnorderedListOutlined } from "@ant-design/icons";
+import { LeftOutlined, RightOutlined, ExpandOutlined, PauseOutlined, PlayCircleOutlined, StepBackwardOutlined, StepForwardOutlined, UnorderedListOutlined } from "@ant-design/icons";
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -19,19 +19,21 @@ export default function FloatingPlayer() {
   const [edge, setEdge] = useState<DockEdge | null>(null);
   const [error, setError] = useState("");
   const host = useFloatingWindow();
-  const root = useRef<HTMLElement>(null);
+  const dockButton = useRef<HTMLButtonElement>(null);
+  const restoreDockFocus = useRef(false);
   const listButton = useRef<HTMLButtonElement>(null);
-  const hovered = useRef(false);
   const busy = useRef(false);
-  const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const queuedLayout = useRef<FloatingLayout | null>(null);
   const layoutRef = useRef(layout);
   const edgeRef = useRef(edge);
   const focusList = useRef(false);
-  layoutRef.current = layout;
-  edgeRef.current = edge;
 
   const changeLayout = async (next: FloatingLayout) => {
-    if (busy.current || layoutRef.current === next) return;
+    if (busy.current) {
+      queuedLayout.current = next;
+      return;
+    }
+    if (layoutRef.current === next) return;
     busy.current = true;
     try {
       setAbove(await host.layoutWindow(next, edgeRef.current));
@@ -41,11 +43,13 @@ export default function FloatingPlayer() {
       setError("无法调整悬浮窗口");
     } finally {
       busy.current = false;
+      const queued = queuedLayout.current;
+      queuedLayout.current = null;
+      if (queued) void changeLayout(queued);
     }
   };
   const onHidden = useRef(() => {});
   onHidden.current = () => {
-    clearTimeout(hideTimer.current);
     void changeLayout(edgeRef.current ? "handle" : "strip");
   };
 
@@ -64,7 +68,6 @@ export default function FloatingPlayer() {
     void hidden.catch(() => {});
     return () => {
       disposed = true;
-      clearTimeout(hideTimer.current);
       for (const listener of [state, hidden]) void listener.then((unlisten) => unlisten()).catch(() => {});
     };
   }, []);
@@ -74,71 +77,82 @@ export default function FloatingPlayer() {
       focusList.current = false;
       listButton.current?.focus();
     }
+    if (layout === "handle" && restoreDockFocus.current) {
+      restoreDockFocus.current = false;
+      dockButton.current?.focus();
+    }
   }, [layout]);
 
-  const scheduleHide = () => {
-    clearTimeout(hideTimer.current);
-    if (!edgeRef.current || layoutRef.current !== "strip") return;
-    hideTimer.current = setTimeout(() => {
-      if (!hovered.current && !root.current?.contains(document.activeElement)) {
-        void changeLayout("handle");
-      }
-    }, 400);
-  };
   const reveal = (focus = false) => {
-    clearTimeout(hideTimer.current);
     if (focus) focusList.current = true;
     if (layoutRef.current === "handle") void changeLayout("strip");
   };
-  const finishDrag = async (event: PointerEvent<HTMLDivElement>, cancelled = false) => {
+
+  const beginDrag = (event: PointerEvent<HTMLElement>) => {
+    if (busy.current || layoutRef.current === "handle") return;
+    if (!(event.target instanceof Element) || event.target.closest("button, .floating-panel ul")) return;
+    host.beginDrag(event);
+  };
+
+  const finishDrag = async (event: PointerEvent<HTMLElement>, cancelled = false) => {
+    if (!host.isDragging()) return;
+    busy.current = true;
     try {
-      const dock = await host.finishDrag(event, cancelled);
-      if (dock === undefined) return;
-      edgeRef.current = dock;
-      setEdge(dock);
-      setLayout(dock ? "handle" : "strip");
+      const result = await host.finishDrag(event, layoutRef.current, cancelled);
+      if (!result) return;
+      edgeRef.current = result.edge;
+      layoutRef.current = result.layout;
+      setEdge(result.edge);
+      setLayout(result.layout);
+      setAbove(result.above);
     } catch {
       setError("无法移动悬浮窗口");
+    } finally {
+      busy.current = false;
+      const queued = queuedLayout.current;
+      queuedLayout.current = null;
+      if (queued && edgeRef.current) void changeLayout(queued);
     }
   };
-  const togglePanel = () => {
-    clearTimeout(hideTimer.current);
-    void changeLayout(layoutRef.current === "panel" ? "strip" : "panel");
-  };
+  const togglePanel = () => void changeLayout(layoutRef.current === "panel" ? "strip" : "panel");
   const returnToMain = () => void invoke("return_to_main").catch(() => setError("无法打开主窗口"));
   const transport = (action: FloatingAction) => void send(action).catch(() => setError("无法控制播放"));
   const panelOpen = layout === "panel";
 
   return (
     <main
-      ref={root}
       className={above && panelOpen ? "floating-player floating-player-above" : "floating-player"}
+      data-dock-handle={layout === "handle" ? edge : undefined}
       aria-label="悬浮播放器"
-      onPointerEnter={() => { hovered.current = true; reveal(); }}
-      onPointerLeave={() => { hovered.current = false; scheduleHide(); }}
-      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) scheduleHide(); }}
+      onPointerEnter={(event) => {
+        if (event.pointerType !== "touch" && !busy.current) reveal();
+      }}
+      onPointerLeave={(event) => {
+        if (event.pointerType !== "touch" && edgeRef.current && !host.isDragging()) void changeLayout("handle");
+      }}
+      onPointerDown={beginDrag}
+      onPointerMove={host.moveDrag}
+      onPointerUp={(event) => void finishDrag(event)}
+      onPointerCancel={(event) => void finishDrag(event, true)}
+      onLostPointerCapture={(event) => void finishDrag(event, true)}
       onKeyDown={(event) => {
-        if (event.key !== "Escape" || !panelOpen) return;
+        if (event.key !== "Escape" || (!panelOpen && (!edge || layout === "handle"))) return;
         event.preventDefault();
-        focusList.current = true;
-        void changeLayout("strip");
+        if (panelOpen) {
+          focusList.current = true;
+          void changeLayout("strip");
+        } else {
+          restoreDockFocus.current = true;
+          void changeLayout("handle");
+        }
       }}
     >
       {layout === "handle" ? (
-        <button className="floating-handle" aria-label="展开悬浮播放器" title="展开悬浮播放器" onClick={() => reveal(true)}>
-          {edge === "right" ? <DoubleLeftOutlined /> : <DoubleRightOutlined />}
+        <button ref={dockButton} className="floating-handle" aria-label="展开悬浮播放器" title="展开悬浮播放器" onClick={() => reveal(true)}>
+          {edge === "right" ? <LeftOutlined /> : <RightOutlined />}
         </button>
       ) : (
         <div className="floating-strip">
-          <div
-            className="floating-grip"
-            title="拖动悬浮播放器"
-            onPointerDown={panelOpen ? undefined : host.beginDrag}
-            onPointerMove={panelOpen ? undefined : host.moveDrag}
-            onPointerUp={(event) => void finishDrag(event)}
-            onPointerCancel={(event) => void finishDrag(event, true)}
-            onLostPointerCapture={(event) => void finishDrag(event, true)}
-          ><EllipsisOutlined rotate={90} aria-hidden /></div>
           <div className="floating-title" title={error || snapshot?.title} role="status">
             {error || (snapshot?.preparing ? "正在准备播放…" : snapshot?.title ?? "未播放")}
           </div>

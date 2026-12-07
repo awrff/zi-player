@@ -41,7 +41,7 @@ export function useFloatingWindow() {
     return bounds.above;
   };
 
-  const beginDrag = (event: PointerEvent<HTMLDivElement>) => {
+  const beginDrag = (event: PointerEvent<HTMLElement>) => {
     if (event.button !== 0 || drag.current) return;
     event.preventDefault();
     const handle = event.currentTarget;
@@ -56,7 +56,7 @@ export function useFloatingWindow() {
     drag.current = { pointerId: event.pointerId, start, move: Promise.resolve(), pending: false };
   };
 
-  const moveDrag = (event: PointerEvent<HTMLDivElement>) => {
+  const moveDrag = (event: PointerEvent<HTMLElement>) => {
     const active = drag.current;
     if (!active || active.pointerId !== event.pointerId || active.pending) return;
     active.pending = true;
@@ -67,7 +67,7 @@ export function useFloatingWindow() {
     }).catch(() => {}).finally(() => { active.pending = false; });
   };
 
-  const finishDrag = async (event: PointerEvent<HTMLDivElement>, cancelled = false) => {
+  const finishDrag = async (event: PointerEvent<HTMLElement>, layout: FloatingLayout, cancelled = false) => {
     const active = drag.current;
     if (!active || active.pointerId !== event.pointerId) return undefined;
     drag.current = null;
@@ -80,9 +80,11 @@ export function useFloatingWindow() {
     if (!monitor) return undefined;
     const destination = new PhysicalPosition(cursor.x - offset.x, cursor.y - offset.y);
     const edge = dockEdge(workArea(monitor), destination.x, monitor.scaleFactor);
-    await layoutWindow(edge ? "handle" : "strip", edge, destination, monitor);
-    return edge;
+    destination.y += offsetY.current;
+    const nextLayout = edge ? "handle" : layout;
+    const above = await layoutWindow(nextLayout, edge, destination, monitor);
+    return { edge, layout: nextLayout, above };
   };
 
-  return { layoutWindow, beginDrag, moveDrag, finishDrag };
+  return { layoutWindow, beginDrag, moveDrag, finishDrag, isDragging: () => drag.current !== null };
 }

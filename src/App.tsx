@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { App as AntApp, Button, ConfigProvider, Input, Progress, Segmented } from "antd";
-import { BorderOutlined, AppstoreOutlined, ArrowUpOutlined, PlusOutlined, SearchOutlined, UnorderedListOutlined } from "@ant-design/icons";
+import { AppstoreOutlined, ArrowUpOutlined, PlusOutlined, SearchOutlined, UnorderedListOutlined } from "@ant-design/icons";
 import { theme } from "@/styles/theme";
 import { useVideoStore } from "@/store/videoStore";
 import { invoke } from "@tauri-apps/api/core";
@@ -344,7 +344,12 @@ function BoardApp() {
         <div className="toolbar-spacer" />
         {native.isTauri && (
           <Button
-            icon={<BorderOutlined />}
+            icon={
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <rect x="1.25" y="2.25" width="13.5" height="10.5" rx="2" stroke="currentColor" strokeWidth="1.5" />
+                <rect x="7" y="7" width="6" height="4" rx="1" fill="currentColor" />
+              </svg>
+            }
             aria-label="悬浮播放器"
             title="悬浮播放器"
             onClick={() => void invoke("enter_floating").catch(() => message.error("无法打开悬浮播放器"))}
