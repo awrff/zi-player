@@ -49,6 +49,26 @@ body {
   text-overflow: ellipsis;
 }
 
+.floating-title span {
+  display: inline-block;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .floating-title[data-overflow="true"] {
+    text-overflow: clip;
+  }
+
+  .floating-title[data-overflow="true"] span {
+    animation: floating-title-scroll 4.8s linear;
+  }
+}
+
+@keyframes floating-title-scroll {
+  0%, 15% { transform: translateX(0); }
+  70%, 90% { transform: translateX(var(--title-offset)); }
+  100% { transform: translateX(0); }
+}
+
 .floating-player button {
   flex: 0 0 25px;
   padding: 0;

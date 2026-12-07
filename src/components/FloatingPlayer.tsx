@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent, type CSSProperties } from "react";
 import { LeftOutlined, RightOutlined, ExpandOutlined, PauseOutlined, PlayCircleOutlined, StepBackwardOutlined, StepForwardOutlined, UnorderedListOutlined } from "@ant-design/icons";
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
@@ -10,6 +10,38 @@ import "./FloatingPlayer.css";
 
 function send(action: FloatingAction) {
   return emitTo(MAIN_WINDOW, FLOATING_ACTION, action);
+}
+
+function FloatingTitle({ text, scroll }: { text: string; scroll: boolean }) {
+  const viewport = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLSpanElement>(null);
+  const [overflow, setOverflow] = useState(0);
+
+  useEffect(() => {
+    const frame = viewport.current;
+    const label = content.current;
+    if (!frame || !label || !scroll) return;
+
+    const measure = () => setOverflow(Math.max(0, label.getBoundingClientRect().width - frame.clientWidth));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(frame);
+    observer.observe(label);
+    return () => observer.disconnect();
+  }, [text, scroll]);
+
+  return (
+    <div
+      ref={viewport}
+      className="floating-title"
+      title={text}
+      role="status"
+      data-overflow={scroll && overflow > 1 || undefined}
+      style={{ "--title-offset": -overflow + "px" } as CSSProperties}
+    >
+      <span key={text} ref={content}>{text}</span>
+    </div>
+  );
 }
 
 export default function FloatingPlayer() {
@@ -153,9 +185,10 @@ export default function FloatingPlayer() {
         </button>
       ) : (
         <div className="floating-strip">
-          <div className="floating-title" title={error || snapshot?.title} role="status">
-            {error || (snapshot?.preparing ? "正在准备播放…" : snapshot?.title ?? "未播放")}
-          </div>
+          <FloatingTitle
+            text={error || (snapshot?.preparing ? "正在准备播放…" : snapshot?.title ?? "未播放")}
+            scroll={!error && !snapshot?.preparing && Boolean(snapshot?.currentId)}
+          />
           <button aria-label="上一首" title="上一首" disabled={!snapshot?.canPrev} onClick={() => transport({ type: "prev" })}>
             <StepBackwardOutlined />
           </button>
