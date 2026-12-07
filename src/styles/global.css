@@ -1489,3 +1489,14 @@ body {
   color: var(--text);
   font-size: 15px;
 }
+
+.import-destination {
+  display: grid;
+  gap: 6px;
+  margin-top: 16px;
+}
+
+.import-destination .ant-select {
+  width: 100%;
+  min-width: 0;
+}

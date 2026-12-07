@@ -4,7 +4,7 @@ import { native } from "./native";
 import { extractVideoId, isVideoUrl, normalizeVideoUrl } from "./parser";
 import { formatSidecarGuidance } from "./sidecarError";
 import { useVideoStore } from "@/store/videoStore";
-import type { CollectionEpisode, ImportResult, ImportStatus } from "@/types";
+import type { CollectionEpisode, ImportResult, ImportStatus, ImportTarget, VideoItem } from "@/types";
 
 const STAGE_SPAN: Record<"resolving" | "transcoding", { start: number; end: number; ms: number }> = {
   resolving: { start: 0, end: 25, ms: 8000 },
@@ -54,7 +54,12 @@ export function resetImportQueue(): void {
   progressTimers.clear();
 }
 
-export function enqueueImport(rawUrl: string): ImportResult {
+function startQueuedImports(items: VideoItem[]): void {
+  for (const item of items) queueId(item.id);
+  if (items.length > 0) void pump();
+}
+
+export function enqueueImport(rawUrl: string, target?: ImportTarget): ImportResult {
   const trimmed = rawUrl.trim();
   if (!trimmed) return { ok: false, reason: "not-a-url" };
   if (!isVideoUrl(trimmed)) return { ok: false, reason: "unsupported-url" };
@@ -62,63 +67,46 @@ export function enqueueImport(rawUrl: string): ImportResult {
   const id = extractVideoId(trimmed);
   const url = normalizeVideoUrl(trimmed);
   if (!id || !url) return { ok: false, reason: "unsupported-url" };
-  if (useVideoStore.getState().has(id)) return { ok: false, reason: "duplicate" };
 
-  const item = useVideoStore.getState().addVideo({
-    id,
-    url,
-    title: id,
-    uploader: "",
-    duration: 0,
-    cover: "",
-  });
-  if (!item) return { ok: false, reason: "duplicate" };
+  const batch = useVideoStore.getState().addImportBatch([
+    { id, url, title: id, uploader: "", duration: 0, cover: "" },
+  ], target);
+  if (!batch) return { ok: false, reason: "invalid-target" };
+  const existing = batch.reused[0];
+  if (existing) return { ok: true, item: existing, reused: true };
+  const item = batch.queued[0];
+  if (!item) {
+    return {
+      ok: false,
+      reason: "duplicate",
+      ...(target && { detail: "该视频已在目标歌单中" }),
+    };
+  }
 
-  queueId(item.id);
-  void pump();
+  startQueuedImports(batch.queued);
   return { ok: true, item };
 }
 
 export interface EpisodeEnqueueResult {
   queued: number;
+  reused: number;
   skipped: number;
+  invalidTarget?: boolean;
 }
 
-/** Enqueue the selected episodes of a probed collection. Multi-P episodes
- * become `?p=N` jobs keyed `BVxxx_pN` — the same id yt-dlp later resolves, so
- * the resolve step never retargets them; list episodes are separate BVs.
- * Titles and durations are prefilled from the probe so cards are meaningful
- * while queued. Already-present ids are skipped, not errors. */
-export function enqueueEpisodes(selected: CollectionEpisode[]): EpisodeEnqueueResult {
-  let queued = 0;
-  let skipped = 0;
-  for (const ep of selected) {
-    const id = ep.page != null ? `${ep.bvid}_p${ep.page}` : ep.bvid;
-    const url =
-      ep.page != null
-        ? `https://www.bilibili.com/video/${ep.bvid}?p=${ep.page}`
-        : `https://www.bilibili.com/video/${ep.bvid}`;
-    if (useVideoStore.getState().has(id)) {
-      skipped += 1;
-      continue;
-    }
-    const item = useVideoStore.getState().addVideo({
-      id,
-      url,
-      title: ep.title,
-      uploader: "",
-      duration: ep.duration,
-      cover: "",
-    });
-    if (!item) {
-      skipped += 1;
-      continue;
-    }
-    queueId(item.id);
-    queued += 1;
-  }
-  if (queued > 0) void pump();
-  return { queued, skipped };
+export function enqueueEpisodes(selected: CollectionEpisode[], target?: ImportTarget): EpisodeEnqueueResult {
+  const candidates = selected.map((ep) => ({
+    id: ep.page != null ? `${ep.bvid}_p${ep.page}` : ep.bvid,
+    url: `https://www.bilibili.com/video/${ep.bvid}${ep.page != null ? `?p=${ep.page}` : ""}`,
+    title: ep.title,
+    uploader: "",
+    duration: ep.duration,
+    cover: "",
+  }));
+  const batch = useVideoStore.getState().addImportBatch(candidates, target);
+  if (!batch) return { queued: 0, reused: 0, skipped: 0, invalidTarget: true };
+  startQueuedImports(batch.queued);
+  return { queued: batch.queued.length, reused: batch.reused.length, skipped: batch.skipped };
 }
 
 export function retryImport(id: string): void {
@@ -234,7 +222,7 @@ async function runJob(id: string): Promise<void> {
 
     if (meta.id !== workingId) {
       if (useVideoStore.getState().has(meta.id)) {
-        useVideoStore.getState().removeVideo(workingId);
+        useVideoStore.getState().mergeImportDuplicate(workingId, meta.id);
         return;
       }
       if (!useVideoStore.getState().replaceVideoId(workingId, meta.id)) {
