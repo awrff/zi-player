@@ -118,6 +118,135 @@ body {
   flex: 1;
 }
 
+.app-body[hidden] {
+  display: none;
+}
+
+.settings-page {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.settings-content {
+  display: grid;
+  gap: 14px;
+  max-width: 760px;
+  margin-inline: auto;
+  padding: 2px 2px 14px;
+}
+
+.settings-title:focus {
+  outline: none;
+}
+
+.settings-panel {
+  display: grid;
+  gap: 12px;
+  padding: clamp(14px, 3vw, 22px);
+  border: 1px solid var(--surface-border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.settings-panel h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.settings-directory,
+.settings-row,
+.settings-migration-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px 16px;
+}
+
+.settings-directory,
+.settings-actions,
+.settings-migration-label {
+  flex-wrap: wrap;
+}
+
+.settings-directory-info {
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.settings-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.settings-label {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.settings-panel .settings-path,
+.settings-row p {
+  margin: 4px 0 0;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.settings-path {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.settings-row + .settings-row {
+  padding-top: 12px;
+  border-top: 1px solid var(--surface-border);
+}
+
+.settings-row .ant-switch {
+  flex-shrink: 0;
+}
+
+.settings-migration {
+  display: grid;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--surface-border);
+  font-size: 13px;
+}
+
+.settings-migration-label > :last-child {
+  color: var(--text-dim);
+}
+
+.settings-progress {
+  display: block;
+  appearance: none;
+  inline-size: 100%;
+  block-size: 8px;
+  overflow: clip;
+  border: 0;
+  border-radius: 8px;
+  background: var(--surface-strong);
+}
+
+.settings-progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+.settings-progress::-webkit-progress-value {
+  background: var(--ub-orange);
+  border-radius: 8px;
+}
+
+.settings-progress::-moz-progress-bar {
+  background: var(--ub-orange);
+  border-radius: 8px;
+}
+
+.settings-footer {
+  justify-self: start;
+}
+
 .update-notes h2,
 .update-notes h3 {
   margin: 0 0 8px;

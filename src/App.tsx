@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { App as AntApp, Button, ConfigProvider, Input, Progress, Segmented } from "antd";
-import { AppstoreOutlined, ArrowUpOutlined, PlusOutlined, SearchOutlined, UnorderedListOutlined } from "@ant-design/icons";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { App as AntApp, Badge, Button, ConfigProvider, Input, Progress, Segmented, Tooltip } from "antd";
+import { AppstoreOutlined, ArrowLeftOutlined, ArrowUpOutlined, PlusOutlined, SearchOutlined, SettingOutlined, UnorderedListOutlined } from "@ant-design/icons";
 import { theme } from "@/styles/theme";
 import { useVideoStore } from "@/store/videoStore";
 import { invoke } from "@tauri-apps/api/core";
@@ -9,6 +9,7 @@ import { usePlayer } from "@/hooks/usePlayer";
 import { useClipboardWatch } from "@/hooks/useClipboardWatch";
 import { useAppUpdater } from "@/hooks/useAppUpdater";
 import { useTrackSelection } from "@/hooks/useTrackSelection";
+import { useSettings } from "@/hooks/useSettings";
 import { isPlayable } from "@/lib/importStatus";
 import { nextPlaylistName, playlistCoverUrls, resolvePlaylistSongs } from "@/lib/playlist";
 import { BatchActionBar } from "@/components/BatchActionBar";
@@ -21,6 +22,7 @@ import { pingDaily } from "@/lib/telemetry";
 import { ClipboardImportPrompt } from "@/components/ClipboardImportPrompt";
 import { PlaylistCover } from "@/components/PlaylistCover";
 import { PlaylistNameModal } from "@/components/PlaylistNameModal";
+import { migrationStatus, SettingsPage } from "@/components/SettingsPage";
 import { buildBatchTrackMenu } from "@/components/trackContextMenu";
 import type { TrackSelectionView } from "@/components/trackSelection";
 import { cancelImport, onImportFailed, resumeIncompleteImports, retryImport } from "@/lib/importer";
@@ -96,7 +98,20 @@ function BoardApp() {
     }).catch(() => {});
   }, []);
 
-  useClipboardWatch(setClipUrl);
+  const settings = useSettings();
+  const settingsHeading = useRef<HTMLHeadingElement>(null);
+  const settingsButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (settings.open) settingsHeading.current?.focus();
+  }, [settings.open]);
+  useEffect(() => {
+    if (!settings.clipboard) setClipUrl(null);
+  }, [settings.clipboard]);
+  const returnToLibrary = () => {
+    settings.closeSettings();
+    requestAnimationFrame(() => settingsButton.current?.focus());
+  };
+  useClipboardWatch(setClipUrl, settings.clipboard);
   const { update: availableUpdate, download: updateDownload, openDialog: openUpdateDialog } = useAppUpdater();
 
   const currentPlaylist = selectedLibrary === "all" ? null : (playlists.find((p) => p.id === selectedLibrary) ?? null);
@@ -308,7 +323,12 @@ function BoardApp() {
 
   return (
     <div className={pageVisible ? "app-shell" : "app-shell is-window-hidden"}>
-      <header className="app-toolbar">
+      {settings.open ? (
+        <header className="app-toolbar">
+          <Button icon={<ArrowLeftOutlined />} onClick={returnToLibrary} aria-label="返回资料库" title="返回资料库" />
+          <h1 className="app-title settings-title" tabIndex={-1} ref={settingsHeading}>设置</h1>
+        </header>
+      ) : <header className="app-toolbar">
         {availableUpdate && updateDownload ? (
           <span className="app-update-progress" data-testid="app-update" aria-label="更新">
             <Progress
@@ -356,12 +376,18 @@ function BoardApp() {
           />
         )}
         <Button onClick={() => setFeedbackOpen(true)}>反馈</Button>
+        <Tooltip title={settings.progress ? migrationStatus(settings.progress) : "设置"}>
+          <Badge dot={!!settings.progress} color="var(--ub-orange)">
+            <Button ref={settingsButton} icon={<SettingOutlined />} aria-label="设置" onClick={settings.openSettings} />
+          </Badge>
+        </Tooltip>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setAddOpen(true)}>
           添加
         </Button>
-      </header>
+      </header>}
 
-      <div className="app-body">
+      {settings.open && <SettingsPage settings={settings} />}
+      <div className="app-body" hidden={settings.open}>
         <LibrarySidebar
           itemCount={items.length}
           playlists={playlists}
@@ -459,11 +485,13 @@ function BoardApp() {
 
       <PlayerBar controls={controls} />
 
-      {addOpen && <AddVideoModal open playlistId={currentPlaylist?.id} onClose={() => setAddOpen(false)} />}
-      <FeedbackModal open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
-      {clipUrl && <ClipboardImportPrompt key={clipUrl} url={clipUrl} onClose={() => setClipUrl(null)} />}
+      {addOpen && <AddVideoModal open={!settings.open} playlistId={currentPlaylist?.id} onClose={() => setAddOpen(false)} />}
+      <FeedbackModal open={feedbackOpen && !settings.open} onClose={() => setFeedbackOpen(false)} />
+      {clipUrl && !settings.open && settings.clipboard && (
+        <ClipboardImportPrompt key={clipUrl} url={clipUrl} onClose={() => setClipUrl(null)} />
+      )}
       <PlaylistNameModal
-        open={nameModal !== null}
+        open={nameModal !== null && !settings.open}
         title={nameModal?.mode === "rename" ? "重命名歌单" : "新建歌单"}
         initialName={
           nameModal?.mode === "rename" ? nameModal.playlist.name : nextPlaylistName(playlists)

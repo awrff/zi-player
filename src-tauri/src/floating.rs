@@ -4,7 +4,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-use tauri::{menu::CheckMenuItem, AppHandle, Emitter, Manager, WebviewWindow, Wry};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 const MAIN: &str = "main";
 const FLOATING: &str = "floating";
@@ -14,43 +14,44 @@ struct FloatOnClose {
     enabled: AtomicBool,
 }
 
-pub fn setup_preference(app: &AppHandle) -> tauri::Result<CheckMenuItem<Wry>> {
+pub fn setup_preference(app: &AppHandle) {
     let path = app
         .path()
         .app_config_dir()
         .ok()
         .map(|dir| dir.join("float-on-close"));
     let enabled = path.as_deref().is_some_and(read_preference);
-    let item = CheckMenuItem::with_id(
-        app,
-        "float-on-close",
-        "关闭主窗口时切换到悬浮播放器",
-        true,
-        enabled,
-        None::<&str>,
-    )?;
     app.manage(FloatOnClose {
         path,
         enabled: AtomicBool::new(enabled),
     });
-    Ok(item)
 }
 
 pub fn auto_float(app: &AppHandle) -> bool {
     app.state::<FloatOnClose>().enabled.load(Ordering::Relaxed)
 }
 
-pub fn save_preference(app: &AppHandle, item: &CheckMenuItem<Wry>) {
-    let Ok(enabled) = item.is_checked() else {
-        return;
-    };
-    let state = app.state::<FloatOnClose>();
-    state.enabled.store(enabled, Ordering::Relaxed);
-    if let Some(path) = &state.path {
-        if let Err(error) = write_preference(path, enabled) {
-            eprintln!("Could not save floating-player preference: {error}");
-        }
+#[tauri::command]
+pub fn get_float_on_close(window: WebviewWindow) -> Result<bool, String> {
+    if window.label() != MAIN {
+        return Err("请在主窗口打开设置".into());
     }
+    Ok(auto_float(window.app_handle()))
+}
+
+#[tauri::command]
+pub fn set_float_on_close(window: WebviewWindow, enabled: bool) -> Result<(), String> {
+    if window.label() != MAIN {
+        return Err("请在主窗口打开设置".into());
+    }
+    let state = window.state::<FloatOnClose>();
+    let path = state
+        .path
+        .as_deref()
+        .ok_or_else(|| "无法定位应用设置目录".to_string())?;
+    write_preference(path, enabled).map_err(|err| format!("无法保存悬浮播放器设置：{err}"))?;
+    state.enabled.store(enabled, Ordering::Relaxed);
+    Ok(())
 }
 
 fn read_preference(path: &Path) -> bool {
@@ -58,10 +59,7 @@ fn read_preference(path: &Path) -> bool {
 }
 
 fn write_preference(path: &Path, enabled: bool) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(path, if enabled { "true" } else { "false" })
+    crate::cache::atomic_write(path, if enabled { b"true" } else { b"false" })
 }
 
 fn get_window(app: &AppHandle, label: &str) -> Result<WebviewWindow, String> {

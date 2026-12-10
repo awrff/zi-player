@@ -1,10 +1,11 @@
-use std::io::Cursor;
+use percent_encoding::percent_decode_str;
+use std::io::{Cursor, Read};
 use std::net::TcpListener;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::thread;
 use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
-use crate::commands::path_within;
+use crate::cache::{self, MediaRoot};
 
 /// Managed state so the `audio_url` command can build a URL for the current port.
 pub struct AudioServerState {
@@ -15,18 +16,16 @@ pub struct AudioServerState {
 /// OS-assigned port. WebKitGTK's GStreamer backend can only load `<audio>`/`<video>`
 /// media over a standard `http(s)://` scheme — it rejects `asset://` and `blob:` —
 /// so cached audio is exposed here instead of through the asset protocol.
-pub fn start(root: PathBuf) -> Result<u16, String> {
-    // Ensure the root exists so containment checks can canonicalize it.
-    let _ = std::fs::create_dir_all(&root);
-
+pub fn start(root: MediaRoot) -> Result<u16, String> {
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
 
     let server = Server::from_listener(listener, None).map_err(|e| e.to_string())?;
 
     thread::spawn(move || {
+        let host = format!("127.0.0.1:{port}");
         for request in server.incoming_requests() {
-            if let Err(e) = handle(request, &root) {
+            if let Err(e) = handle(request, &root, &host) {
                 eprintln!("audio_server: failed to respond: {e}");
             }
         }
@@ -37,29 +36,39 @@ pub fn start(root: PathBuf) -> Result<u16, String> {
 
 /// Serve one request. `root` is the app data directory; the URL path maps to a
 /// path relative to it (e.g. `/audio/BV.ogg` → `<root>/audio/BV.ogg`).
-fn handle(request: Request, root: &Path) -> std::io::Result<()> {
-    let path = request.url().split('?').next().unwrap_or("/");
-    let rel = path.trim_start_matches('/');
-    let target = root.join(rel);
-
-    // Reject anything outside the root (path traversal, symlink escape).
-    if !path_within(root, &target) {
-        return request.respond(Response::from_string("forbidden").with_status_code(StatusCode(403)));
+fn handle(request: Request, root: &MediaRoot, host: &str) -> std::io::Result<()> {
+    let valid_host = request
+        .headers()
+        .iter()
+        .any(|header| header.field.equiv("Host") && header.value.as_str() == host);
+    if !valid_host || !matches!(request.method(), Method::Get | Method::Head) {
+        return request.respond(Response::empty(StatusCode(403)));
     }
-
-    let mime = mime_for(&target);
-
-    let data = match std::fs::read(&target) {
-        Ok(data) => data,
-        Err(_) => {
-            return request.respond(Response::from_string("not found").with_status_code(StatusCode(404)));
-        }
+    let path = request.url().split('?').next().unwrap_or("/");
+    let Some((kind, encoded)) = path.strip_prefix('/').and_then(|rel| rel.split_once('/')) else {
+        return request.respond(Response::empty(StatusCode(404)));
     };
-    let total = data.len();
+    let Ok(name) = percent_decode_str(encoded).decode_utf8() else {
+        return request.respond(Response::empty(StatusCode(404)));
+    };
+    if !cache::safe_name(&name) {
+        return request.respond(Response::empty(StatusCode(404)));
+    }
+    let Some(mime) = mime_for(kind, Path::new(name.as_ref())) else {
+        return request.respond(Response::empty(StatusCode(404)));
+    };
+    // Open under the root lock so a range request observes either complete cache.
+    let file = cache::open_media(&root.read().unwrap(), kind, &name);
+    let Ok(mut file) = file else {
+        return request.respond(Response::empty(StatusCode(404)));
+    };
 
     if *request.method() == Method::Head {
-        return request.respond(head_response(mime, total));
+        return request.respond(head_response(mime, file.metadata()?.len() as usize));
     }
+    let mut data = Vec::new();
+    file.read_to_end(&mut data)?;
+    let total = data.len();
 
     // Honour a single `Range` request so the client can seek (this is what lets
     // the progress bar / drag-to-seek keep working over HTTP). Malformed or
@@ -77,7 +86,10 @@ fn handle(request: Request, root: &Path) -> std::io::Result<()> {
                     .with_status_code(StatusCode(206))
                     .with_header(header("Content-Type", mime))
                     .with_header(header("Accept-Ranges", "bytes"))
-                    .with_header(header("Content-Range", &format!("bytes {start}-{}/{}", end - 1, total))),
+                    .with_header(header(
+                        "Content-Range",
+                        &format!("bytes {start}-{}/{}", end - 1, total),
+                    )),
             );
         }
     }
@@ -110,13 +122,20 @@ fn header(name: &'static str, value: &str) -> Header {
 }
 
 /// Map a file extension to the MIME type the browser should receive.
-fn mime_for(path: &Path) -> &'static str {
-    match path.extension().and_then(|e| e.to_str()) {
-        Some("ogg") | Some("oga") | Some("opus") => "audio/ogg",
-        Some("m4a") | Some("m4s") | Some("mp4") | Some("aac") => "audio/mp4",
-        Some("mp3") => "audio/mpeg",
-        _ => "application/octet-stream",
-    }
+fn mime_for(kind: &str, path: &Path) -> Option<&'static str> {
+    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+    Some(match (kind, extension.as_str()) {
+        ("audio", "ogg" | "oga" | "opus") => "audio/ogg",
+        ("audio", "m4a" | "m4s" | "mp4" | "aac") => "audio/mp4",
+        ("audio", "mp3") => "audio/mpeg",
+        ("covers", "jpg" | "jpeg") => "image/jpeg",
+        ("covers", "png") => "image/png",
+        ("covers", "webp") => "image/webp",
+        ("covers", "gif") => "image/gif",
+        ("covers", "avif") => "image/avif",
+        ("covers", "bmp") => "image/bmp",
+        _ => return None,
+    })
 }
 
 /// Parse `bytes=start-end` / `bytes=start-` / `bytes=-suffix` into a half-open
@@ -193,10 +212,12 @@ mod tests {
 
     #[test]
     fn maps_mime_by_extension() {
-        assert_eq!(mime_for(Path::new("a.ogg")), "audio/ogg");
-        assert_eq!(mime_for(Path::new("a.m4a")), "audio/mp4");
-        assert_eq!(mime_for(Path::new("a.mp3")), "audio/mpeg");
-        assert_eq!(mime_for(Path::new("a.bin")), "application/octet-stream");
+        assert_eq!(mime_for("audio", Path::new("a.ogg")), Some("audio/ogg"));
+        assert_eq!(mime_for("audio", Path::new("a.m4a")), Some("audio/mp4"));
+        assert_eq!(mime_for("audio", Path::new("a.mp3")), Some("audio/mpeg"));
+        assert_eq!(mime_for("covers", Path::new("a.webp")), Some("image/webp"));
+        assert_eq!(mime_for("audio", Path::new("a.bin")), None);
+        assert_eq!(mime_for("covers", Path::new("a.mp3")), None);
     }
 
     #[test]
@@ -205,17 +226,19 @@ mod tests {
         use std::net::TcpStream;
         use std::time::Duration;
 
-        let root = std::env::temp_dir().join("zi-player-http-root");
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(root.join("test.ogg"), vec![b'a'; 100]).unwrap();
-
+        let directory = tempfile::tempdir().unwrap();
+        let audio = directory.path().join("audio");
+        std::fs::create_dir(&audio).unwrap();
+        std::fs::write(audio.join("test.ogg"), vec![b'a'; 100]).unwrap();
+        let root = MediaRoot::new(std::sync::RwLock::new(directory.path().to_path_buf()));
         let port = start(root.clone()).unwrap();
 
-        let get = |range: Option<&str>| {
+        let get = |path: &str, range: Option<&str>| {
             let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
-            stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-            let mut req = b"GET /test.ogg HTTP/1.0\r\nHost: localhost\r\n".to_vec();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut req = format!("GET {path} HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n").into_bytes();
             if let Some(r) = range {
                 req.extend_from_slice(format!("Range: {r}\r\n").as_bytes());
             }
@@ -226,15 +249,31 @@ mod tests {
             response
         };
 
-        let full = get(None);
-        assert!(full.starts_with("HTTP/1.0 200"), "unexpected response: {full}");
+        let full = get("/audio/test.ogg", None);
+        assert!(
+            full.starts_with("HTTP/1.0 200"),
+            "unexpected response: {full}"
+        );
         assert!(full.contains("Accept-Ranges: bytes"));
         assert!(full.contains("Content-Type: audio/ogg"));
 
-        let partial = get(Some("bytes=10-19"));
-        assert!(partial.starts_with("HTTP/1.0 206"), "unexpected response: {partial}");
-        assert!(partial.contains("Content-Range: bytes 10-19/100"), "unexpected response: {partial}");
+        let partial = get("/audio/test.ogg", Some("bytes=10-19"));
+        assert!(
+            partial.starts_with("HTTP/1.0 206"),
+            "unexpected response: {partial}"
+        );
+        assert!(
+            partial.contains("Content-Range: bytes 10-19/100"),
+            "unexpected response: {partial}"
+        );
 
-        let _ = std::fs::remove_dir_all(&root);
+        assert!(get("/audio/%2e%2e%2fsettings.json", None).starts_with("HTTP/1.0 404"));
+        assert!(get("/settings.json", None).starts_with("HTTP/1.0 404"));
+
+        let replacement = tempfile::tempdir().unwrap();
+        std::fs::create_dir(replacement.path().join("audio")).unwrap();
+        std::fs::write(replacement.path().join("audio/test.ogg"), b"replacement").unwrap();
+        *root.write().unwrap() = replacement.path().to_path_buf();
+        assert!(get("/audio/test.ogg", None).ends_with("replacement"));
     }
 }

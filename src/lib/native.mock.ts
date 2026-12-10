@@ -1,6 +1,6 @@
 import type { Native } from "./native";
 import type { CollectionProbe, ImportProgressEvent, VideoMeta } from "@/types";
-import type { AppUpdate } from "./native";
+import { customCacheDirectory, type AppUpdate, type CacheSettings } from "./native";
 import { extractVideoId, isSpaceListUrl, parseSpaceList } from "./parser";
 import { silentWavDataUri } from "./silentWav";
 
@@ -21,6 +21,12 @@ export interface NativeMockControls {
   /** When set, probeVideoCollection rejects with this message. */
   probeError: string | null;
   update: AppUpdate | null;
+  cacheParent: string | null;
+  cacheGate: Promise<void> | null;
+  cacheError: string | null;
+  cacheMoves: number;
+  settingsHandler: (() => void) | null;
+  quitRequested: boolean;
   emitShow(): void;
   reset(): void;
 }
@@ -75,6 +81,12 @@ function ensureControls(): NativeMockControls {
         probeDelay: 30,
         probeError: null,
         update: window.__preSetUpdate ?? null,
+        cacheParent: null,
+        cacheGate: null,
+        cacheError: null,
+        cacheMoves: 0,
+        settingsHandler: null,
+        quitRequested: false,
         emitShow() {
           window.__nativeMock?.showHandler?.();
         },
@@ -92,11 +104,24 @@ function ensureControls(): NativeMockControls {
           controls.probeDelay = 30;
           controls.probeError = null;
           controls.update = null;
+          controls.cacheParent = null;
+          controls.cacheGate = null;
+          controls.cacheError = null;
+          controls.cacheMoves = 0;
+          controls.settingsHandler = null;
+          controls.quitRequested = false;
         },
     };
   }
   return window.__nativeMock;
 }
+
+const mockDefaultDirectory = "C:\\ZI Player";
+const readMockCache = (): CacheSettings => ({
+  directory: localStorage.getItem("mock-cache-directory") ?? mockDefaultDirectory,
+  defaultDirectory: mockDefaultDirectory,
+  warning: null,
+});
 
 export const mockNative: Native = {
   isTauri: false,
@@ -175,6 +200,28 @@ export const mockNative: Native = {
   },
 
   async setTaskbarTransport(): Promise<void> {},
+  async getCacheSettings() { return readMockCache(); },
+  async pickCacheParent() { return ensureControls().cacheParent; },
+  async migrateCache(parent, onProgress) {
+    const controls = ensureControls();
+    controls.cacheMoves++;
+    onProgress({ stage: "preparing" });
+    onProgress({ stage: "copying", copiedBytes: 512, totalBytes: 1024 });
+    await controls.cacheGate;
+    if (controls.cacheError) throw new Error(controls.cacheError);
+    onProgress({ stage: "switching" });
+    localStorage.setItem("mock-cache-directory", parent ? customCacheDirectory(parent) : mockDefaultDirectory);
+    return readMockCache();
+  },
+  async getFloatOnClose() { return localStorage.getItem("mock-float-on-close") === "true"; },
+  async setFloatOnClose(enabled) { localStorage.setItem("mock-float-on-close", String(enabled)); },
+  onOpenSettings(callback) {
+    const controls = ensureControls();
+    controls.settingsHandler = callback;
+    return () => { controls.settingsHandler = null; };
+  },
+  async quitApp() { ensureControls().quitRequested = true; },
+
 
   async checkUpdate() {
     return ensureControls().update;

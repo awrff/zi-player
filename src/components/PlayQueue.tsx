@@ -1,3 +1,4 @@
+import { coverSource } from "@/lib/cacheMedia";
 import { Button } from "antd";
 import { CloseOutlined } from "@ant-design/icons";
 import { formatDuration } from "@/lib/format";
@@ -49,7 +50,7 @@ export function PlayQueue({
                   onClick={() => onPlay(item)}
                 >
                   {item.cover ? (
-                    <img className="play-queue-cover" src={item.cover} alt="" />
+                    <img className="play-queue-cover" src={coverSource(item.cover)} alt="" />
                   ) : (
                     <span className="play-queue-cover" />
                   )}

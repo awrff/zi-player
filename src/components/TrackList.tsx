@@ -1,3 +1,4 @@
+import { coverSource } from "@/lib/cacheMedia";
 import { Checkbox, Dropdown, Progress } from "antd";
 import { CheckCircleFilled, CloseCircleFilled } from "@ant-design/icons";
 import type { VideoItem } from "@/types";
@@ -99,7 +100,7 @@ export function TrackList({
               </span>
               <span className="track-cover-wrap">
                 {item.cover ? (
-                  <img className="track-cover" src={item.cover} alt="" />
+                  <img className="track-cover" src={coverSource(item.cover)} alt="" />
                 ) : (
                   <span className="track-cover track-cover-placeholder" />
                 )}

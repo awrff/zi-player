@@ -3,11 +3,15 @@ import ReactDOM from "react-dom/client";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { FLOATING_WINDOW } from "./lib/floatingPlayback";
+import { initializeCacheMedia } from "./lib/cacheMedia";
 
 const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement);
-const page = isTauri() && getCurrentWindow().label === FLOATING_WINDOW
+const desktop = isTauri();
+const floating = desktop && getCurrentWindow().label === FLOATING_WINDOW;
+const page = floating
   ? import("./components/FloatingPlayer")
   : import("./App");
-void page.then(({ default: Page }) => {
+const media = desktop && !floating ? initializeCacheMedia().catch(console.error) : undefined;
+void Promise.all([page, media]).then(([{ default: Page }]) => {
   root.render(<React.StrictMode><Page /></React.StrictMode>);
 });
