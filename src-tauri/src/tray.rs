@@ -6,6 +6,8 @@ use tauri::{
     AppHandle, Emitter, Manager, WebviewWindow,
 };
 
+const MENU_ITEMS: [(&str, &str); 3] = [("show", "显示"), ("settings", "设置"), ("quit", "退出")];
+
 #[derive(Default)]
 struct SettingsRequest(AtomicBool);
 
@@ -24,6 +26,17 @@ fn open_settings(app: &AppHandle) {
         .store(true, Ordering::Relaxed);
     let _ = floating::show_main(app);
     let _ = app.emit_to("main", "open-settings", ());
+}
+
+fn handle_menu_action(app: &AppHandle, id: &str) {
+    match id {
+        "show" => {
+            let _ = floating::show_main(app);
+        }
+        "settings" => open_settings(app),
+        "quit" => app.exit(0),
+        _ => {}
+    }
 }
 
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
@@ -68,8 +81,11 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn setup_native(app: &AppHandle) -> tauri::Result<()> {
-    let settings = MenuItem::with_id(app, "settings", "设置", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&settings])?;
+    let menu = Menu::new(app)?;
+    for (id, label) in MENU_ITEMS {
+        let item = MenuItem::with_id(app, id, label, true, None::<&str>)?;
+        menu.append(&item)?;
+    }
     TrayIconBuilder::new()
         .icon(
             app.default_window_icon()
@@ -79,11 +95,7 @@ fn setup_native(app: &AppHandle) -> tauri::Result<()> {
         .tooltip("ZI Player")
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| {
-            if event.id.as_ref() == "settings" {
-                open_settings(app);
-            }
-        })
+        .on_menu_event(|app, event| handle_menu_action(app, event.id.as_ref()))
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
@@ -126,14 +138,21 @@ impl ksni::Tray for LinuxTray {
     }
 
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
-        vec![ksni::menu::StandardItem::<Self> {
-            label: "设置".into(),
-            activate: Box::new(|tray| {
-                let app = tray.app.clone();
-                let _ = tray.app.run_on_main_thread(move || open_settings(&app));
-            }),
-            ..Default::default()
-        }
-        .into()]
+        MENU_ITEMS
+            .into_iter()
+            .map(|(id, label)| {
+                ksni::menu::StandardItem::<Self> {
+                    label: label.into(),
+                    activate: Box::new(move |tray| {
+                        let app = tray.app.clone();
+                        let _ = tray
+                            .app
+                            .run_on_main_thread(move || handle_menu_action(&app, id));
+                    }),
+                    ..Default::default()
+                }
+                .into()
+            })
+            .collect()
     }
 }
