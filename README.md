@@ -36,7 +36,7 @@ ZI Player 是 Windows 和 Linux 上的桌面播放器。它把 B 站视频链接
 ## 缓存与卸载
 
 - 从资料库删除歌曲时，会同时清理对应的音频、下载/转码残留和封面；仅从歌单移除不会删除这些文件。
-- 在「设置」中可选择缓存存放位置。应用会在所选文件夹下使用 `ZI Player Cache`，将音频和封面迁移过去并显示进度。也可恢复默认目录。
+- 在「设置」中可直接选择缓存目录。应用会把 `audio` 和 `covers` 迁移到所选目录并显示进度。也可恢复默认目录。
 - Windows 默认目录为 `%APPDATA%\com.jayden.zi-player`。Linux 默认目录为 `$HOME/.local/share/com.jayden.zi-player`，或自定义 `XDG_DATA_HOME` 下的 `com.jayden.zi-player`。
 - Windows NSIS 和 Linux `.deb` 的卸载脚本会清理标准默认位置的音频与封面，应用更新会保留缓存。卸载后如需释放自选目录、自定义 `XDG_DATA_HOME` 或 AppImage 中占用的空间，可手动清理对应缓存目录中的 `audio` 和 `covers`。
 

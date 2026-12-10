@@ -243,10 +243,6 @@ body {
   border-radius: 8px;
 }
 
-.settings-footer {
-  justify-self: start;
-}
-
 .update-notes h2,
 .update-notes h3 {
   margin: 0 0 8px;

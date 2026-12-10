@@ -4,7 +4,7 @@ import { gotoBoard, sampleItems } from "./helpers";
 async function beginMigration(page: Page) {
   await page.getByRole("button", { name: "更改目录" }).click();
   const confirmation = page.getByRole("dialog", { name: "迁移缓存目录" });
-  await expect(confirmation).toContainText("D:\\我的音乐\\ZI Player Cache");
+  await expect(confirmation.getByText("D:\\我的音乐", { exact: true })).toBeVisible();
   await confirmation.getByRole("button", { name: "开始迁移" }).click();
 }
 
@@ -37,15 +37,16 @@ test("settings opens from both entry points and preserves preferences and playba
   await page.evaluate(() => window.__nativeMock!.settingsHandler?.());
   await expect(floating).toBeChecked();
   await expect(clipboard).not.toBeChecked();
-  await page.getByRole("button", { name: "退出应用" }).click();
-  await expect.poll(() => page.evaluate(() => window.__nativeMock!.quitRequested)).toBe(true);
+  await expect(page.getByRole("button", { name: "退出应用" })).toHaveCount(0);
+  await page.getByRole("button", { name: "打开目录" }).press("Enter");
+  await expect.poll(() => page.evaluate(() => window.__nativeMock!.openedCacheDirectory)).toBe("C:\\ZI Player");
 });
 
 test("waits for the active import, displays copy progress and resumes queued imports", async ({ page }) => {
   await gotoBoard(page);
   await page.evaluate(() => {
     const native = window.__nativeMock!;
-    native.cacheParent = "D:\\我的音乐";
+    native.cacheDirectory = "D:\\我的音乐";
     const gates = document.createElement("div");
     gates.hidden = true;
     document.body.append(gates);
@@ -81,9 +82,12 @@ test("waits for the active import, displays copy progress and resumes queued imp
   const progress = page.getByRole("progressbar", { name: "正在复制缓存" });
   await expect(progress).toHaveAttribute("value", "512");
   await expect(progress).toHaveAttribute("max", "1024");
-  await expect(page.getByRole("button", { name: "退出应用" })).toBeDisabled();
+  const openDirectory = page.getByRole("button", { name: "打开目录" });
+  await expect(openDirectory).toBeDisabled();
   await page.locator("#settings-test-gates").evaluate((element) => element.dispatchEvent(new Event("cache-ready")));
-  await expect(page.getByRole("main", { name: "设置" }).getByText("D:\\我的音乐\\ZI Player Cache", { exact: true })).toBeVisible();
+  await expect(page.getByRole("main", { name: "设置" }).getByText("D:\\我的音乐", { exact: true })).toBeVisible();
+  await openDirectory.click();
+  await expect.poll(() => page.evaluate(() => window.__nativeMock!.openedCacheDirectory)).toBe("D:\\我的音乐");
   await page.getByRole("button", { name: "返回资料库" }).click();
   await expect(page.locator('[data-import-status="ready"]')).toHaveCount(2);
 
@@ -96,7 +100,7 @@ test("waits for the active import, displays copy progress and resumes queued imp
 test("failed migration keeps the existing directory and allows retry", async ({ page }) => {
   await gotoBoard(page);
   await page.evaluate(() => {
-    window.__nativeMock!.cacheParent = "D:\\我的音乐";
+    window.__nativeMock!.cacheDirectory = "D:\\我的音乐";
     window.__nativeMock!.cacheError = "磁盘空间不足";
   });
   await page.getByRole("button", { name: "设置", exact: true }).click();
@@ -106,5 +110,5 @@ test("failed migration keeps the existing directory and allows retry", async ({ 
   await expect(page.getByRole("button", { name: "更改目录" })).toBeEnabled();
   await page.evaluate(() => { window.__nativeMock!.cacheError = null; });
   await beginMigration(page);
-  await expect(page.getByRole("main", { name: "设置" }).getByText("D:\\我的音乐\\ZI Player Cache", { exact: true })).toBeVisible();
+  await expect(page.getByRole("main", { name: "设置" }).getByText("D:\\我的音乐", { exact: true })).toBeVisible();
 });

@@ -91,12 +91,14 @@ export const realNative: Native = {
 
   getCacheSettings: () => invoke<CacheSettings>("cache_settings"),
 
-  pickCacheParent: () => invoke<string | null>("pick_cache_parent"),
+  openCacheDirectory: () => invoke("open_cache_directory"),
 
-  migrateCache(parent, onProgress) {
+  pickCacheDirectory: () => invoke<string | null>("pick_cache_directory"),
+
+  migrateCache(directory, onProgress) {
     const progress = new Channel<CacheMigrationProgress>();
     progress.onmessage = onProgress;
-    return invoke<CacheSettings>("migrate_cache", { parent, progress });
+    return invoke<CacheSettings>("migrate_cache", { directory, progress });
   },
 
   getFloatOnClose: () => invoke<boolean>("get_float_on_close"),
@@ -120,8 +122,6 @@ export const realNative: Native = {
       void subscription.then((unlisten) => unlisten()).catch(() => {});
     };
   },
-
-  quitApp: () => invoke("quit_app"),
 
   async checkUpdate() {
     try {

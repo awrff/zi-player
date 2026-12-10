@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { App as AntApp } from "antd";
 import { withPausedImports } from "@/lib/importQueue";
-import { customCacheDirectory, native, type CacheMigrationProgress, type CacheSettings } from "@/lib/native";
+import { native, type CacheMigrationProgress, type CacheSettings } from "@/lib/native";
 
 const CLIPBOARD_KEY = "zi-player-clipboard-detection";
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error);
@@ -38,13 +38,13 @@ export function useSettings() {
     if (open) void load();
   }, [open, load]);
 
-  const migrate = async (parent: string | null) => {
+  const migrate = async (directory: string | null) => {
     if (running.current) return;
     running.current = true;
     setProgress({ stage: "waiting" });
     setMigrationError(undefined);
     try {
-      const result = await withPausedImports(() => native.migrateCache(parent, setProgress));
+      const result = await withPausedImports(() => native.migrateCache(directory, setProgress));
       setCache(result);
       if (result.warning) message.warning("缓存目录已更新，仍有旧缓存待清理");
       else if (result.directory !== cache?.directory) message.success("缓存目录已更新");
@@ -58,15 +58,16 @@ export function useSettings() {
     }
   };
 
-  const confirmMigration = (parent: string | null, target: string) => {
-    if (running.current || target === cache?.directory) return;
+  const confirmMigration = (directory: string | null) => {
+    const target = directory ?? cache?.defaultDirectory;
+    if (running.current || !target || target === cache?.directory) return;
     modal.confirm({
       title: "迁移缓存目录",
       content: <><p>音频和封面将迁移到以下目录。迁移期间可以继续播放歌曲。</p>
         <p className="settings-path">{target}</p></>,
       okText: "开始迁移",
       cancelText: "取消",
-      onOk: () => { void migrate(parent); },
+      onOk: () => { void migrate(directory); },
     });
   };
 
@@ -74,8 +75,8 @@ export function useSettings() {
     if (!cache || picking || running.current) return;
     setPicking(true);
     try {
-      const parent = await native.pickCacheParent();
-      if (parent) confirmMigration(parent, customCacheDirectory(parent));
+      const directory = await native.pickCacheDirectory();
+      if (directory) confirmMigration(directory);
     } catch (error) {
       message.error(errorMessage(error));
     } finally {
@@ -98,7 +99,10 @@ export function useSettings() {
   return {
     open, openSettings, closeSettings, cache, progress, migrationError, loadError, load, picking,
     chooseCache,
-    restoreCache: () => { if (cache) confirmMigration(null, cache.defaultDirectory); },
+    openCacheDirectory() {
+      void native.openCacheDirectory().catch((error) => message.error(errorMessage(error)));
+    },
+    restoreCache: () => confirmMigration(null),
     floatOnClose, savingFloat, changeFloat, clipboard,
     changeClipboard(enabled: boolean) {
       try {
@@ -107,9 +111,6 @@ export function useSettings() {
       } catch (error) {
         message.error(errorMessage(error));
       }
-    },
-    quit() {
-      if (!running.current) void native.quitApp().catch((error) => message.error(errorMessage(error)));
     },
   };
 }
