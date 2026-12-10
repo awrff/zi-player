@@ -1,3 +1,4 @@
+import { coverSource } from "@/lib/cacheMedia";
 import { Checkbox, Dropdown, Progress } from "antd";
 import { CheckCircleFilled, CloseCircleFilled, PauseCircleFilled, PlayCircleFilled } from "@ant-design/icons";
 import type { VideoItem } from "@/types";
@@ -85,7 +86,7 @@ export function Turntable({ item, playing, selection, ...handlers }: TurntablePr
         ) : null}
         <div className="turntable-cover-wrap">
           {item.cover ? (
-            <img className="turntable-cover" src={item.cover} alt={item.title} draggable={false} />
+            <img className="turntable-cover" src={coverSource(item.cover)} alt={item.title} draggable={false} />
           ) : (
             <div className="turntable-cover turntable-cover-placeholder" aria-hidden />
           )}

@@ -21,6 +21,21 @@ const activeIds = new Set<string>();
 const progressTimers = new Map<string, ReturnType<typeof setInterval>>();
 let maxConcurrency = DEFAULT_CONCURRENCY;
 let failHandler: ((title: string, detail: string) => void) | null = null;
+let onImportsIdle: (() => void) | null = null;
+
+/** Drain running jobs and reserve the gap before the next queued job starts. */
+export async function withPausedImports<T>(task: () => Promise<T>): Promise<T> {
+  if (onImportsIdle) throw new Error("缓存迁移正在进行");
+  const drained = new Promise<void>((resolve) => { onImportsIdle = resolve; });
+  pump();
+  try {
+    await drained;
+    return await task();
+  } finally {
+    onImportsIdle = null;
+    pump();
+  }
+}
 
 /** Number of imports allowed to run at once (network-bound; clamped 1–6). */
 export function setImportConcurrency(n: number): void {
@@ -290,6 +305,10 @@ async function runJob(id: string): Promise<void> {
  * re-entrant safe: it never awaits and `runJob`'s cleanup runs before it
  * pulls the next id. */
 function pump(): void {
+  if (onImportsIdle) {
+    if (activeIds.size === 0) onImportsIdle();
+    return;
+  }
   while (activeIds.size < maxConcurrency && pendingIds.length > 0) {
     const id = pendingIds.shift();
     if (id === undefined) break;

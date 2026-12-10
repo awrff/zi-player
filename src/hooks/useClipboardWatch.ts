@@ -7,12 +7,13 @@ import { useVideoStore } from "@/store/videoStore";
  * Watches the clipboard for a video URL. Checks once on mount (app open)
  * and again every time the window is shown/focused.
  */
-export function useClipboardWatch(onDetect: (url: string) => void): void {
+export function useClipboardWatch(onDetect: (url: string) => void, enabled = true): void {
   // A URL is only offered once per app session, even if the window is shown
   // repeatedly while that same link is still on the clipboard.
   const promptedUrls = useRef(new Set<string>());
 
   useEffect(() => {
+    if (!enabled) return;
     let disposed = false;
 
     const check = async () => {
@@ -37,5 +38,5 @@ export function useClipboardWatch(onDetect: (url: string) => void): void {
       disposed = true;
       unlisten();
     };
-  }, [onDetect]);
+  }, [onDetect, enabled]);
 }
