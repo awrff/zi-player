@@ -6,16 +6,7 @@ mod floating;
 mod taskbar;
 mod tray;
 
-use tauri::{Manager, WebviewWindow, WindowEvent};
-
-#[tauri::command]
-fn quit_app(window: WebviewWindow) -> Result<(), String> {
-    if window.label() != "main" {
-        return Err("请在主窗口退出应用".into());
-    }
-    window.app_handle().exit(0);
-    Ok(())
-}
+use tauri::{Manager, WindowEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -44,10 +35,10 @@ pub fn run() {
             floating::get_float_on_close,
             floating::set_float_on_close,
             cache::cache_settings,
-            cache::pick_cache_parent,
+            cache::open_cache_directory,
+            cache::pick_cache_directory,
             cache::migrate_cache,
             tray::take_settings_request,
-            quit_app,
         ])
         .setup(|app| {
             #[cfg(windows)]

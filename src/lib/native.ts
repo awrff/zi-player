@@ -63,12 +63,12 @@ export interface Native {
   setTaskbarTransport(state: TaskbarTransport): Promise<void>;
 
   getCacheSettings(): Promise<CacheSettings>;
-  pickCacheParent(): Promise<string | null>;
-  migrateCache(parent: string | null, onProgress: (progress: CacheMigrationProgress) => void): Promise<CacheSettings>;
+  openCacheDirectory(): Promise<void>;
+  pickCacheDirectory(): Promise<string | null>;
+  migrateCache(directory: string | null, onProgress: (progress: CacheMigrationProgress) => void): Promise<CacheSettings>;
   getFloatOnClose(): Promise<boolean>;
   setFloatOnClose(enabled: boolean): Promise<void>;
   onOpenSettings(callback: () => void): () => void;
-  quitApp(): Promise<void>;
 
   checkUpdate(): Promise<AppUpdate | null>;
   /** `total` is null when the server did not send a content length. */
@@ -86,12 +86,6 @@ export interface CacheSettings {
 export type CacheMigrationProgress =
   | { stage: "waiting" | "preparing" | "switching" }
   | { stage: "copying"; copiedBytes: number; totalBytes: number };
-
-export function customCacheDirectory(parent: string): string {
-  return parent.startsWith("/")
-    ? `${parent.replace(/\/+$/, "")}/ZI Player Cache`
-    : `${parent.replace(/[/\\]+$/, "")}\\ZI Player Cache`;
-}
 
 export interface AppUpdate {
   version: string;

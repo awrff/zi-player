@@ -1,4 +1,5 @@
 import { Alert, Button, Spin, Switch } from "antd";
+import { FolderOpenOutlined } from "@ant-design/icons";
 import type { useSettings } from "@/hooks/useSettings";
 import type { CacheMigrationProgress } from "@/lib/native";
 
@@ -22,7 +23,7 @@ export function migrationStatus(progress: CacheMigrationProgress): string {
 
 export function SettingsPage({ settings }: { settings: ReturnType<typeof useSettings> }) {
   const { cache, progress, migrationError, loadError, load, picking, chooseCache, restoreCache,
-    floatOnClose, savingFloat, changeFloat, clipboard, changeClipboard, quit } = settings;
+    openCacheDirectory, floatOnClose, savingFloat, changeFloat, clipboard, changeClipboard } = settings;
 
   return (
     <main className="settings-page" aria-label="设置">
@@ -40,11 +41,19 @@ export function SettingsPage({ settings }: { settings: ReturnType<typeof useSett
           <div className="settings-directory">
             <div className="settings-directory-info">
               <div className="settings-label">当前缓存目录</div>
-              <p className="settings-path">
+              <p className="settings-path" id="current-cache-directory">
                 {cache?.directory ?? (loadError ? "无法读取" : "正在读取…")}
               </p>
             </div>
             <div className="settings-actions">
+              <Button
+                icon={<FolderOpenOutlined aria-hidden />}
+                aria-describedby="current-cache-directory"
+                disabled={!cache || !!progress}
+                onClick={openCacheDirectory}
+              >
+                打开目录
+              </Button>
               <Button disabled={!cache || !!progress || picking} onClick={() => void chooseCache()}>更改目录</Button>
               <Button
                 type="text"
@@ -106,10 +115,6 @@ export function SettingsPage({ settings }: { settings: ReturnType<typeof useSett
             />
           </div>
         </section>
-
-        <div className="settings-footer">
-          <Button danger disabled={!!progress} onClick={quit}>退出应用</Button>
-        </div>
       </div>
     </main>
   );

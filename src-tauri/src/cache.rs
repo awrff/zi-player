@@ -10,7 +10,7 @@ use tauri::{ipc::Channel, AppHandle, Manager, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
 const DIRS: [&str; 2] = ["audio", "covers"];
-const CUSTOM_FOLDER: &str = "ZI Player Cache";
+const LEGACY_CUSTOM_FOLDER: &str = "ZI Player Cache";
 const STAGE_PREFIX: &str = ".zi-cache-migration-";
 const OWNER_FILE: &str = ".zi-cache-migration-owner";
 
@@ -125,7 +125,9 @@ impl Cache {
         let entries = inventory(&source)?;
         let total_bytes = entries.iter().filter_map(|(_, size)| *size).sum();
 
-        fs::create_dir_all(&target)?;
+        if target == self.default_root {
+            fs::create_dir_all(&target)?;
+        }
         let temporary = tempfile::Builder::new()
             .prefix(STAGE_PREFIX)
             .tempdir_in(&target)?;
@@ -304,11 +306,17 @@ fn validate_target(source: &Path, target: &Path, default: &Path) -> io::Result<(
     if let Some(parent) = target.parent() {
         optional_directory(parent)?;
     }
+    if target != default && !optional_directory(target)? {
+        return Err(invalid("所选目录已不存在，请重新选择"));
+    }
     let source = source.canonicalize()?;
     let target_path = available_path(target)?;
     let default = available_path(default)?;
+    // A previous version used a wrapper directory. Its parent can take over
+    // because the old and new audio/covers trees are siblings.
+    let moving_out_of_legacy_folder = source == target_path.join(LEGACY_CUSTOM_FOLDER);
     if target_path.starts_with(&source)
-        || source.starts_with(&target_path)
+        || (source.starts_with(&target_path) && !moving_out_of_legacy_folder)
         || (target_path != default
             && (target_path.starts_with(&default) || default.starts_with(&target_path)))
     {
@@ -439,20 +447,29 @@ pub fn cache_settings(window: WebviewWindow) -> Result<CacheSettings, String> {
 }
 
 #[tauri::command]
-pub async fn pick_cache_parent(window: WebviewWindow) -> Result<Option<PathBuf>, String> {
+pub async fn open_cache_directory(window: WebviewWindow) -> Result<(), String> {
+    require_main(&window)?;
+    let directory = window.state::<Cache>().root.read().unwrap().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if !optional_directory(&directory).map_err(|err| error_text(&err))? {
+            return Err("当前缓存目录不存在，请检查磁盘连接".into());
+        }
+        open::that(directory).map_err(|err| format!("无法打开缓存目录：{err}"))
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+pub async fn pick_cache_directory(window: WebviewWindow) -> Result<Option<PathBuf>, String> {
     require_main(&window)?;
     let settings = window.state::<Cache>().settings();
-    let directory = if settings.directory == settings.default_directory {
-        settings.default_directory.as_path()
-    } else {
-        settings.directory.parent().unwrap_or(&settings.directory)
-    };
     let (send, receive) = tokio::sync::oneshot::channel();
     window
         .dialog()
         .file()
         .set_parent(&window)
-        .set_directory(directory)
+        .set_directory(&settings.directory)
         .set_title("选择缓存的存放位置")
         .pick_folder(move |path| {
             let _ = send.send(path);
@@ -467,7 +484,7 @@ pub async fn pick_cache_parent(window: WebviewWindow) -> Result<Option<PathBuf>,
 #[tauri::command]
 pub async fn migrate_cache(
     window: WebviewWindow,
-    parent: Option<PathBuf>,
+    directory: Option<PathBuf>,
     progress: Channel<CacheProgress>,
 ) -> Result<CacheSettings, String> {
     require_main(&window)?;
@@ -477,12 +494,12 @@ pub async fn migrate_cache(
         .clone()
         .try_lock_owned()
         .map_err(|_| "缓存迁移正在进行")?;
-    let target = match parent {
+    let target = match directory {
         Some(path)
             if path.is_absolute()
                 && !path.components().any(|part| part == Component::ParentDir) =>
         {
-            path.join(CUSTOM_FOLDER)
+            path
         }
         Some(_) => return Err("请选择有效的文件夹".into()),
         None => state.default_root.clone(),
@@ -538,8 +555,9 @@ mod tests {
     fn fixture() -> (tempfile::TempDir, Cache, PathBuf) {
         let sandbox = tempfile::tempdir().unwrap();
         let root = sandbox.path().join("default");
-        let target = sandbox.path().join(CUSTOM_FOLDER);
+        let target = sandbox.path().join("selected");
         let cache = Cache::new(root.clone(), sandbox.path().join("config/cache.json")).unwrap();
+        fs::create_dir(&target).unwrap();
         fs::create_dir_all(root.join("audio/nested/empty")).unwrap();
         fs::create_dir(root.join("covers")).unwrap();
         fs::write(root.join("audio/song.ogg"), b"sound").unwrap();
@@ -553,6 +571,7 @@ mod tests {
     fn migration_round_trips_files_and_active_root_without_moving_app_data() {
         let (_sandbox, cache, target) = fixture();
         let original = cache.default_root.clone();
+        fs::write(target.join("personal.txt"), b"keep").unwrap();
         let progress = RefCell::new(Vec::new());
         let state = cache
             .migrate(target.clone(), |event| {
@@ -569,6 +588,8 @@ mod tests {
         );
         assert!(target.join("audio/nested/empty").is_dir());
         assert_eq!(fs::read(target.join("covers/song.webp")).unwrap(), b"image");
+        assert_eq!(fs::read(target.join("personal.txt")).unwrap(), b"keep");
+        assert!(!target.join(LEGACY_CUSTOM_FOLDER).exists());
         assert!(!original.join("audio").exists());
         assert_eq!(
             fs::read(original.join("settings.json")).unwrap(),
@@ -610,9 +631,11 @@ mod tests {
         fs::create_dir_all(target.join("covers")).unwrap();
         fs::write(target.join("covers/keep.webp"), b"existing").unwrap();
         assert!(cache.migrate(target.clone(), |_| {}).is_err());
-        assert!(cache
-            .migrate(cache.default_root.join(CUSTOM_FOLDER), |_| {})
-            .is_err());
+        let nested = cache.default_root.join("audio/nested");
+        assert!(cache.migrate(nested, |_| {}).is_err());
+        let missing = target.join("missing");
+        assert!(cache.migrate(missing.clone(), |_| {}).is_err());
+        assert!(!missing.exists());
         assert!(cache
             .migrate(cache.default_root.clone(), |_| panic!(
                 "no migration expected"
@@ -626,6 +649,26 @@ mod tests {
             fs::read(cache.default_root.join("audio/song.ogg")).unwrap(),
             b"sound"
         );
+    }
+
+    #[test]
+    fn can_move_from_an_existing_legacy_cache_into_its_selected_parent() {
+        let (_sandbox, cache, target) = fixture();
+        let legacy = target.join(LEGACY_CUSTOM_FOLDER);
+        fs::create_dir(&legacy).unwrap();
+        cache.migrate(legacy.clone(), |_| {}).unwrap();
+        fs::write(legacy.join("keep.txt"), b"keep").unwrap();
+
+        let reopened = Cache::new(cache.default_root.clone(), cache.config.clone()).unwrap();
+        assert_eq!(reopened.settings().directory, legacy);
+        assert_eq!(
+            reopened.migrate(target.clone(), |_| {}).unwrap().directory,
+            target
+        );
+        assert_eq!(fs::read(target.join("audio/song.ogg")).unwrap(), b"sound");
+        assert_eq!(fs::read(target.join("covers/song.webp")).unwrap(), b"image");
+        assert!(!legacy.join("audio").exists());
+        assert_eq!(fs::read(legacy.join("keep.txt")).unwrap(), b"keep");
     }
 
     #[test]
@@ -725,7 +768,7 @@ mod tests {
         if source.dev() == destination.dev() {
             return;
         }
-        let target = other_filesystem.path().join(CUSTOM_FOLDER);
+        let target = other_filesystem.path().to_path_buf();
         let result = cache.migrate(target.clone(), |_| {}).unwrap();
         assert_eq!(result.directory, target);
         assert!(result.warning.is_none());
