@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-11
+
+### Added
+
+- 新增设置页面，可管理缓存目录、关闭主窗口时打开悬浮播放器，以及剪贴板链接检测；支持迁移缓存并查看迁移进度。
+- 支持在设置页查看并通过文件浏览器打开当前缓存目录。
+
+### Changed
+
+- 托盘菜单提供显示、设置和退出操作；悬浮播放器偏好集中在设置页管理。
+- 调整音量滑块的分贝映射，让整个调节范围更均匀。
+
 ## [1.3.0] - 2026-12-07
 
 ### Added
@@ -68,7 +80,9 @@ First stable release.
 
 - Promote develop; Chinese errors for playback / sidecar / import
 
-[Unreleased]: https://github.com/awrff/zi-player/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/awrff/zi-player/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/awrff/zi-player/compare/v1.3.0...v1.4.0
+[1.3.0]: https://github.com/awrff/zi-player/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/awrff/zi-player/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/awrff/zi-player/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/awrff/zi-player/compare/v0.3.6...v1.0.0
