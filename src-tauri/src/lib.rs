@@ -11,6 +11,9 @@ use tauri::{Manager, WindowEvent};
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // The webview can invoke `media_base` while setup is still running.
+        // Register the state before creating windows, then fill in its port in setup.
+        .manage(audio_server::AudioServerState::default())
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             let _ = floating::show_main(app);
         }))
@@ -59,8 +62,8 @@ pub fn run() {
             )?;
             let port = audio_server::start(cache.root.clone())
                 .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
+            app.state::<audio_server::AudioServerState>().set_port(port);
             app.manage(cache);
-            app.manage(audio_server::AudioServerState { port });
             tray::setup(app.handle())?;
 
             Ok(())

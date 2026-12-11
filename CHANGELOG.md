@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 托盘菜单提供显示、设置和退出操作；悬浮播放器偏好集中在设置页管理。
 - 调整音量滑块的分贝映射，让整个调节范围更均匀。
 
+### Fixed
+
+- 修复 Windows 上启动期间媒体服务状态竞争导致应用立即退出的问题。
+
 ## [1.3.0] - 2026-12-07
 
 ### Added

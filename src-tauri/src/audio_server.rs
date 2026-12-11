@@ -2,14 +2,38 @@ use percent_encoding::percent_decode_str;
 use std::io::{Cursor, Read};
 use std::net::TcpListener;
 use std::path::Path;
-use std::thread;
+use std::{
+    sync::atomic::{AtomicU16, Ordering},
+    thread,
+};
 use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
 use crate::cache::{self, MediaRoot};
 
 /// Managed state so the `audio_url` command can build a URL for the current port.
 pub struct AudioServerState {
-    pub port: u16,
+    port: AtomicU16,
+}
+
+impl Default for AudioServerState {
+    fn default() -> Self {
+        Self {
+            port: AtomicU16::new(0),
+        }
+    }
+}
+
+impl AudioServerState {
+    pub fn set_port(&self, port: u16) {
+        self.port.store(port, Ordering::Release);
+    }
+
+    pub fn port(&self) -> Option<u16> {
+        match self.port.load(Ordering::Acquire) {
+            0 => None,
+            port => Some(port),
+        }
+    }
 }
 
 /// Start a loopback HTTP server that serves files under `root`, and return the

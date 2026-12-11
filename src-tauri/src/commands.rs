@@ -597,15 +597,20 @@ pub fn audio_url(app: AppHandle, path: String) -> Result<String, String> {
     let root = cache.root.read().unwrap();
     cache::open_media(&root, "audio", &name).map_err(|e| format!("无法读取音频缓存：{e}"))?;
     let encoded = percent_encoding::utf8_percent_encode(&name, percent_encoding::NON_ALPHANUMERIC);
-    Ok(format!("{}/audio/{encoded}", media_base(app.clone())))
+    Ok(format!("{}/audio/{encoded}", media_base_url(&app)?))
 }
 
 #[tauri::command]
-pub fn media_base(app: AppHandle) -> String {
-    format!(
-        "http://127.0.0.1:{}",
-        app.state::<crate::audio_server::AudioServerState>().port
-    )
+pub fn media_base(app: AppHandle) -> Result<String, String> {
+    media_base_url(&app)
+}
+
+fn media_base_url(app: &AppHandle) -> Result<String, String> {
+    let port = app
+        .state::<crate::audio_server::AudioServerState>()
+        .port()
+        .ok_or_else(|| "媒体服务仍在启动".to_string())?;
+    Ok(format!("http://127.0.0.1:{port}"))
 }
 
 fn cache_reference(kind: &str, file: &Path) -> Result<String, String> {
