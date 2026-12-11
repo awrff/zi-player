@@ -3,7 +3,17 @@ import { invoke } from "@tauri-apps/api/core";
 let baseUrl = "";
 
 export async function initializeCacheMedia(): Promise<void> {
-  baseUrl = await invoke<string>("media_base");
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    try {
+      baseUrl = await invoke<string>("media_base");
+      return;
+    } catch (error) {
+      lastError = error;
+      if (attempt < 39) await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+  throw lastError;
 }
 
 export function coverSource(cover: string): string {
