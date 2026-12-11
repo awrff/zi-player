@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- 修复悬浮播放器的动态样式未加载，导致窗口外观样式消失的问题。
 - 修复 Windows 上启动期间媒体服务状态竞争导致应用立即退出的问题。
 
 ## [1.3.0] - 2026-12-07

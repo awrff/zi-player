@@ -8,9 +8,9 @@ import { initializeCacheMedia } from "./lib/cacheMedia";
 const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement);
 const desktop = isTauri();
 const floating = desktop && getCurrentWindow().label === FLOATING_WINDOW;
-const page = floating
-  ? import("./components/FloatingPlayer")
-  : import("./App");
+const loadFloatingPage = () => import("./components/FloatingPlayer");
+const loadMainPage = () => import("./App");
+const page = floating ? loadFloatingPage() : loadMainPage();
 const media = desktop && !floating ? initializeCacheMedia().catch(console.error) : undefined;
 void Promise.all([page, media]).then(([{ default: Page }]) => {
   root.render(<React.StrictMode><Page /></React.StrictMode>);
