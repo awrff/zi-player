@@ -1,4 +1,5 @@
 import { CustomerServiceOutlined } from "@ant-design/icons";
+import { coverSource } from "@/lib/cacheMedia";
 
 interface PlaylistCoverProps {
   covers: string[];
@@ -18,7 +19,7 @@ export function PlaylistCover({ covers, size = 32, className }: PlaylistCoverPro
           <CustomerServiceOutlined />
         </span>
       ) : (
-        shown.map((src, index) => <img key={`${src}-${index}`} src={src} alt="" />)
+        shown.map((src, index) => <img key={`${src}-${index}`} src={coverSource(src)} alt="" />)
       )}
     </div>
   );

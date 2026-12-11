@@ -1,21 +1,23 @@
 mod audio_server;
 mod bilibili;
+mod cache;
 mod commands;
 mod floating;
 mod taskbar;
+mod tray;
 
-use tauri::{
-    menu::{Menu, MenuItem},
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    Manager, WindowEvent,
-};
+use tauri::{Manager, WindowEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            let _ = floating::show_main(app);
+        }))
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             commands::resolve_video,
@@ -24,11 +26,19 @@ pub fn run() {
             commands::fetch_cover,
             commands::delete_song_cache,
             commands::audio_url,
+            commands::media_base,
             commands::check_sidecars,
             commands::cancel_import,
             taskbar::set_taskbar_transport,
             floating::enter_floating,
-            floating::return_to_main
+            floating::return_to_main,
+            floating::get_float_on_close,
+            floating::set_float_on_close,
+            cache::cache_settings,
+            cache::open_cache_directory,
+            cache::pick_cache_directory,
+            cache::migrate_cache,
+            tray::take_settings_request,
         ])
         .setup(|app| {
             #[cfg(windows)]
@@ -38,46 +48,20 @@ pub fn run() {
                 }
             }
 
-            let show_item = MenuItem::with_id(app, "show", "显示", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-            let preference = floating::setup_preference(app.handle())?;
-            let menu = Menu::with_items(app, &[&show_item, &preference, &quit_item])?;
-
-            let _tray = TrayIconBuilder::new()
-                .icon(
-                    app.default_window_icon()
-                        .expect("missing window icon")
-                        .clone(),
-                )
-                .tooltip("ZI Player")
-                .menu(&menu)
-                .on_menu_event(move |app, event| match event.id.as_ref() {
-                    "show" => {
-                        let _ = floating::show_main(app);
-                    }
-                    "float-on-close" => floating::save_preference(app, &preference),
-                    "quit" => app.exit(0),
-                    _ => {}
-                })
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = event
-                    {
-                        let _ = floating::show_main(tray.app_handle());
-                    }
-                })
-                .build(app)?;
+            floating::setup_preference(app.handle());
 
             // Serve cached audio over a loopback HTTP server: WebKitGTK's media
             // backend can only load <audio> from a standard http(s) scheme, not
             // the asset:// custom protocol or blob: URLs.
-            let root = app.path().app_data_dir()?;
-            let port = audio_server::start(root)
+            let cache = cache::Cache::new(
+                app.path().app_data_dir()?,
+                app.path().app_config_dir()?.join("cache-location.json"),
+            )?;
+            let port = audio_server::start(cache.root.clone())
                 .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
+            app.manage(cache);
             app.manage(audio_server::AudioServerState { port });
+            tray::setup(app.handle())?;
 
             Ok(())
         })

@@ -31,14 +31,14 @@ ZI Player 是 Windows 和 Linux 上的桌面播放器。它把 B 站视频链接
 1. 安装并打开 ZI Player。
 2. 粘贴一个 B 站视频链接并导入。
 3. 点击卡片开始播放。
-4. 关闭窗口后，从托盘图标再次打开。
+4. 从工具栏的齿轮或托盘菜单打开「设置」，调整关闭窗口时的行为和剪贴板检测。
 
 ## 缓存与卸载
 
 - 从资料库删除歌曲时，会同时清理对应的音频、下载/转码残留和封面；仅从歌单移除不会删除这些文件。
-- Windows NSIS 安装包和 Linux `.deb` 在真正卸载时会删除缓存的音频与封面，应用更新不会清空缓存。
-- Windows 缓存位于 `%APPDATA%\com.jayden.zi-player`。Linux 默认位于 `$HOME/.local/share/com.jayden.zi-player`。
-- 直接删除 AppImage 文件不会触发卸载清理，需要手动删除上述目录中的 `audio` 和 `covers`。如果 Linux 使用自定义 `XDG_DATA_HOME`，也需要手动清理对应位置。
+- 在「设置」中可直接选择缓存目录。应用会把 `audio` 和 `covers` 迁移到所选目录并显示进度。也可恢复默认目录。
+- Windows 默认目录为 `%APPDATA%\com.jayden.zi-player`。Linux 默认目录为 `$HOME/.local/share/com.jayden.zi-player`，或自定义 `XDG_DATA_HOME` 下的 `com.jayden.zi-player`。
+- Windows NSIS 和 Linux `.deb` 的卸载脚本会清理标准默认位置的音频与封面，应用更新会保留缓存。卸载后如需释放自选目录、自定义 `XDG_DATA_HOME` 或 AppImage 中占用的空间，可手动清理对应缓存目录中的 `audio` 和 `covers`。
 
 ## 许可证
 

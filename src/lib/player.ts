@@ -1,5 +1,8 @@
 type Listener = () => void;
 
+const MIN_AUDIBLE_VOLUME_DB = -35;
+const FIRST_AUDIBLE_VOLUME_STEP = 0.01;
+
 /**
  * Thin wrapper around a single <audio> element with a tiny pub/sub so React
  * components can subscribe to playback state without prop drilling.
@@ -9,6 +12,7 @@ type Listener = () => void;
  */
 export class AudioPlayer {
   private audio: HTMLAudioElement;
+  private volumePosition = 1;
   /** Last source requested via `play`; the DOM may normalize it (e.g. `\` → `/`). */
   private requestedSrc: string | null = null;
   private listeners = new Set<Listener>();
@@ -106,7 +110,10 @@ export class AudioPlayer {
   }
 
   setVolume(value: number): void {
-    this.audio.volume = Math.min(1, Math.max(0, value));
+    const position = Math.min(1, Math.max(0, value));
+    const decibels = MIN_AUDIBLE_VOLUME_DB * (1 - position) / (1 - FIRST_AUDIBLE_VOLUME_STEP);
+    this.audio.volume = position === 0 ? 0 : 10 ** (decibels / 20);
+    this.volumePosition = position;
   }
 
   get currentTime(): number {
@@ -125,8 +132,9 @@ export class AudioPlayer {
     return this.audio.ended;
   }
 
+  /** Slider position from 0 to 1. */
   get volume(): number {
-    return this.audio.volume;
+    return this.volumePosition;
   }
 }
 

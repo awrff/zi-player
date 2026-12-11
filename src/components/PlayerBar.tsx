@@ -1,3 +1,4 @@
+import { coverSource } from "@/lib/cacheMedia";
 import { useEffect, useRef, useState } from "react";
 import { Button, Slider, Tooltip } from "antd";
 import {
@@ -124,7 +125,7 @@ export function PlayerBar({ controls }: { controls: PlayerControls }) {
       <div className="player-left">
         {current ? (
           <>
-            <img className="player-cover" src={current.cover} alt="" />
+            <img className="player-cover" src={coverSource(current.cover)} alt="" />
             <div className="player-meta">
               <div className="player-title" title={current.title}>
                 {current.title}

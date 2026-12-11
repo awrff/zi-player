@@ -1,10 +1,10 @@
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";
-import type { Native, TaskbarCommand, TaskbarTransport } from "./native";
+import type { CacheMigrationProgress, CacheSettings, Native, TaskbarCommand, TaskbarTransport } from "./native";
 import { loadReleaseNotes } from "./releaseNotes";
 import type { CollectionProbe, ImportProgressEvent, VideoMeta } from "@/types";
 
@@ -35,8 +35,7 @@ export const realNative: Native = {
   },
 
   async fetchCover(id: string, url: string): Promise<string> {
-    const path = await invoke<string>("fetch_cover", { id, url });
-    return convertFileSrc(path);
+    return invoke<string>("fetch_cover", { id, url });
   },
 
   async checkSidecars(): Promise<string[]> {
@@ -88,6 +87,40 @@ export const realNative: Native = {
       canPrev: state.canPrev,
       canNext: state.canNext,
     });
+  },
+
+  getCacheSettings: () => invoke<CacheSettings>("cache_settings"),
+
+  openCacheDirectory: () => invoke("open_cache_directory"),
+
+  pickCacheDirectory: () => invoke<string | null>("pick_cache_directory"),
+
+  migrateCache(directory, onProgress) {
+    const progress = new Channel<CacheMigrationProgress>();
+    progress.onmessage = onProgress;
+    return invoke<CacheSettings>("migrate_cache", { directory, progress });
+  },
+
+  getFloatOnClose: () => invoke<boolean>("get_float_on_close"),
+
+  setFloatOnClose: (enabled) => invoke("set_float_on_close", { enabled }),
+
+  onOpenSettings(callback) {
+    let disposed = false;
+    const handleRequest = async () => {
+      if (disposed) return;
+      try {
+        if (await invoke<boolean>("take_settings_request") && !disposed) callback();
+      } catch {
+        // Plain web previews have no desktop tray.
+      }
+    };
+    const subscription = listen("open-settings", handleRequest, { target: "main" });
+    void subscription.then(handleRequest).catch(() => {});
+    return () => {
+      disposed = true;
+      void subscription.then((unlisten) => unlisten()).catch(() => {});
+    };
   },
 
   async checkUpdate() {

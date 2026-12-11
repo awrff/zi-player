@@ -127,17 +127,38 @@ describe("AudioPlayer", () => {
     expect(fake.paused).toBe(false);
   });
 
-  it("seeks and clamps volume", () => {
-    const { player, fake } = makePlayer();
+  it("seeks", () => {
+    const { player } = makePlayer();
     player.seek(30);
-    expect(fake.currentTime).toBe(30);
+    expect(player.currentTime).toBe(30);
+  });
 
-    player.setVolume(1.5);
+  it("defaults to full volume", () => {
+    const { player, fake } = makePlayer();
+    expect(player.volume).toBe(1);
     expect(fake.volume).toBe(1);
-    player.setVolume(-1);
-    expect(fake.volume).toBe(0);
-    player.setVolume(0.4);
-    expect(fake.volume).toBe(0.4);
+  });
+
+  it.each([
+    { input: -1, position: 0, gain: 0 },
+    { input: 0, position: 0, gain: 0 },
+    { input: 1, position: 1, gain: 1 },
+    { input: 1.5, position: 1, gain: 1 },
+  ])("sets exact endpoint gain $gain for volume $input", ({ input, position, gain }) => {
+    const { player, fake } = makePlayer();
+    player.setVolume(input);
+    expect(fake.volume).toBe(gain);
+    expect(player.volume).toBe(position);
+  });
+
+  it.each([
+    { position: 0.01, decibels: -35 },
+    { position: 0.5, decibels: -17.68 },
+  ])("maps volume $position to $decibels dB and reports its slider position", ({ position, decibels }) => {
+    const { player, fake } = makePlayer();
+    player.setVolume(position);
+    expect(20 * Math.log10(fake.volume)).toBeCloseTo(decibels, 2);
+    expect(player.volume).toBe(position);
   });
 
   it("notifies subscribers on timeupdate", () => {

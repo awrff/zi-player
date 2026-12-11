@@ -1,3 +1,4 @@
+use crate::cache::{self, Cache};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -354,14 +355,12 @@ pub async fn probe_video_collection(url: String) -> Result<crate::bilibili::Coll
 /// `-J` run when the combined invocation fails or writes no cover.
 #[tauri::command]
 pub async fn resolve_video(app: AppHandle, url: String) -> Result<VideoMeta, String> {
+    let cache = app.state::<Cache>();
+    let _access = cache.writes.read().await;
     ensure_sidecars(&app, &["yt-dlp"]).await?;
     let sidecar = open_sidecar(&app, "yt-dlp")?;
 
-    let covers_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("covers");
+    let covers_dir = cache.directory("covers").map_err(|e| e.to_string())?;
     // Best effort: without the dir the thumbnail step fails and we fall back.
     let _ = std::fs::create_dir_all(&covers_dir);
 
@@ -387,7 +386,7 @@ pub async fn resolve_video(app: AppHandle, url: String) -> Result<VideoMeta, Str
 }
 
 /// Download the best-audio stream locally, transcode it to Vorbis (Ogg), and
-/// return its absolute path. If a playable file is already cached, it is returned
+/// return its cache reference. If a playable file is already cached, it is returned
 /// immediately. `duration_secs` (video length, when the frontend knows it) only
 /// feeds the transcode progress mapping.
 #[tauri::command]
@@ -397,16 +396,17 @@ pub async fn download_audio(
     url: String,
     duration_secs: Option<f64>,
 ) -> Result<String, String> {
-    let cache_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("audio");
+    if !valid_cache_id(&id) {
+        return Err("无效的歌曲 ID".into());
+    }
+    let cache = app.state::<Cache>();
+    let _access = cache.writes.read().await;
+    let cache_dir = cache.directory("audio").map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&cache_dir).map_err(|e| e.to_string())?;
 
     // Prefer an already-transcoded file so we never re-download or re-transcode.
     if let Some(playable) = find_playable(&cache_dir, &id) {
-        return Ok(playable.to_string_lossy().to_string());
+        return cache_reference("audio", &playable);
     }
 
     // Fail before download/transcode so a missing sidecar is not an OS error.
@@ -455,23 +455,24 @@ pub async fn download_audio(
     let playable = transcode_audio(&app, &raw, &cache_dir, &id, duration_secs)
         .await
         .map_err(|e| transcode_error(&e))?;
-    Ok(playable.to_string_lossy().to_string())
+    cache_reference("audio", &playable)
 }
 
-/// Download the cover thumbnail locally and return its absolute path.
+/// Download the cover thumbnail locally and return its cache reference.
 /// yt-dlp supplies the Referer/User-Agent headers the image CDN requires,
 /// so the image is cached here instead of being hot-linked by the WebView.
 #[tauri::command]
 pub async fn fetch_cover(app: AppHandle, id: String, url: String) -> Result<String, String> {
-    let cache_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("covers");
+    if !valid_cache_id(&id) {
+        return Err("无效的歌曲 ID".into());
+    }
+    let cache = app.state::<Cache>();
+    let _access = cache.writes.read().await;
+    let cache_dir = cache.directory("covers").map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&cache_dir).map_err(|e| e.to_string())?;
 
     if let Some(existing) = find_existing(&cache_dir, &id) {
-        return Ok(existing.to_string_lossy().to_string());
+        return cache_reference("covers", &existing);
     }
 
     let sidecar = open_sidecar(&app, "yt-dlp")?;
@@ -497,7 +498,7 @@ pub async fn fetch_cover(app: AppHandle, id: String, url: String) -> Result<Stri
     }
 
     let path = find_existing(&cache_dir, &id).ok_or_else(|| "下载完成但找不到封面文件".to_string())?;
-    Ok(path.to_string_lossy().to_string())
+    cache_reference("covers", &path)
 }
 
 /// Delete every audio/download/temp/cover file belonging to a song. Missing
@@ -505,31 +506,38 @@ pub async fn fetch_cover(app: AppHandle, id: String, url: String) -> Result<Stri
 /// safe. The id is matched against direct child names rather than used as a
 /// path, keeping deletion inside the two application-owned cache directories.
 #[tauri::command]
-pub fn delete_song_cache(app: AppHandle, id: String) -> Result<(), String> {
+pub async fn delete_song_cache(app: AppHandle, id: String) -> Result<(), String> {
     if !valid_cache_id(&id) {
         return Err("无效的歌曲 ID".to_string());
     }
 
-    let root = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    let mut errors = Vec::new();
-    for dir in [root.join("audio"), root.join("covers")] {
-        if let Err(e) = remove_cached_files(&dir, &id) {
-            errors.push(e);
+    let access = app.state::<Cache>().writes.clone().read_owned().await;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _access = access;
+        let cache = app.state::<Cache>();
+        let mut errors = Vec::new();
+        for kind in ["audio", "covers"] {
+            let result = cache
+                .directory(kind)
+                .map_err(|err| err.to_string())
+                .and_then(|dir| remove_cached_files(&dir, &id));
+            if let Err(err) = result {
+                errors.push(err);
+            }
         }
-    }
-
-    if errors.is_empty() {
-        Ok(())
-    } else {
-        Err(errors.join("；"))
-    }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors.join("；"))
+        }
+    })
+    .await
+    .map_err(|err| err.to_string())?
 }
 
 fn valid_cache_id(id: &str) -> bool {
     !id.is_empty()
-        && id != "."
-        && id != ".."
-        && !id.chars().any(|c| matches!(c, '/' | '\\' | '\0'))
+        && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
 }
 
 fn remove_cached_files(dir: &Path, id: &str) -> Result<(), String> {
@@ -583,29 +591,30 @@ fn remove_cached_files(dir: &Path, id: &str) -> Result<(), String> {
 /// support so WebKitGTK can both play and seek it.
 #[tauri::command]
 pub fn audio_url(app: AppHandle, path: String) -> Result<String, String> {
-    let port = app.state::<crate::audio_server::AudioServerState>().port;
-    let root = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| format!("无法定位音频缓存目录：{e}"))?;
-    let target = Path::new(&path);
-
-    // Defence in depth: only expose files under our own data directory.
-    if !path_within(&root, target) {
-        return Err("无法生成播放地址：路径不在应用数据目录内".to_string());
-    }
-
-    let rel = target.strip_prefix(&root).map_err(|e| e.to_string())?;
-    Ok(format!("http://127.0.0.1:{}/{}", port, rel.to_string_lossy()))
+    let cache = app.state::<Cache>();
+    let name = cache::audio_name(&cache.default_root, &path)
+        .ok_or_else(|| "无法生成播放地址：音频缓存位置无效".to_string())?;
+    let root = cache.root.read().unwrap();
+    cache::open_media(&root, "audio", &name).map_err(|e| format!("无法读取音频缓存：{e}"))?;
+    let encoded = percent_encoding::utf8_percent_encode(&name, percent_encoding::NON_ALPHANUMERIC);
+    Ok(format!("{}/audio/{encoded}", media_base(app.clone())))
 }
 
-/// Whether `target` is `root` itself or nested under it, resolving `..` and
-/// symlinks via canonicalization so path traversal cannot escape `root`.
-pub(crate) fn path_within(root: &Path, target: &Path) -> bool {
-    match (root.canonicalize(), target.canonicalize()) {
-        (Ok(root), Ok(target)) => target.starts_with(root),
-        _ => false,
-    }
+#[tauri::command]
+pub fn media_base(app: AppHandle) -> String {
+    format!(
+        "http://127.0.0.1:{}",
+        app.state::<crate::audio_server::AudioServerState>().port
+    )
+}
+
+fn cache_reference(kind: &str, file: &Path) -> Result<String, String> {
+    let name = file
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| cache::safe_name(name))
+        .ok_or_else(|| "缓存文件名无效".to_string())?;
+    Ok(format!("cache:{kind}/{name}"))
 }
 
 fn parse_ytdlp_json(stdout: &str, url: &str) -> Result<VideoMeta, String> {
@@ -1180,27 +1189,5 @@ mod tests {
         for id in ["", ".", "..", "../escape", "a/b", r"a\b", "a\0b"] {
             assert!(!valid_cache_id(id), "{id:?} should be rejected");
         }
-    }
-
-    #[test]
-    fn path_within_rejects_traversal_and_outside_paths() {
-        let root = std::env::temp_dir().join("zi-player-test-root");
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(root.join("audio")).unwrap();
-
-        let inside = root.join("audio/BV.ogg");
-        std::fs::write(&inside, b"x").unwrap();
-        assert!(path_within(&root, &inside));
-
-        let outside = root.parent().unwrap().join("zi-player-test-outside");
-        std::fs::write(&outside, b"x").unwrap();
-        assert!(!path_within(&root, &outside));
-
-        // `..` traversal must not escape the root.
-        let traversal = root.join("..").join("zi-player-test-outside");
-        assert!(!path_within(&root, &traversal));
-
-        let _ = std::fs::remove_dir_all(&root);
-        let _ = std::fs::remove_file(&outside);
     }
 }
