@@ -1,6 +1,6 @@
 [package]
 name = "zi-player"
-version = "1.3.0"
+version = "1.4.0"
 description = "Video links as a spinning record board (audio-only playback)"
 license = "MIT"
 authors = ["Jayden"]
